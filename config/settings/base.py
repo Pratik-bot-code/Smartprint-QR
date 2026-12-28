@@ -4,6 +4,7 @@ Base Django 5.2 settings for SmartPrint QR.
 from __future__ import annotations
 
 import os
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -27,11 +28,15 @@ def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    "dev-only-insecure-change-me-smartprint-qr-secret-key-2026-xyz",
-)
 IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if IS_VERCEL:
+        # Ephemeral cryptographic key so initial Vercel deploys boot without 500;
+        # set DJANGO_SECRET_KEY in Vercel Environment Variables for persistent sessions.
+        SECRET_KEY = secrets.token_urlsafe(50)
+    else:
+        SECRET_KEY = "dev-only-insecure-change-me-smartprint-qr-secret-key-2026-xyz"
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
 CSRF_TRUSTED_ORIGINS = env_list(
@@ -107,7 +112,9 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database configuration: PostgreSQL in production, optional SQLite fallback in isolated dev/tests
+_TEMP_ROOT = Path(tempfile.gettempdir())
+
+# Database configuration: PostgreSQL in production, optional SQLite fallback in dev/tests/Vercel preview
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL:
     DATABASES = {
@@ -122,6 +129,13 @@ elif env_bool("USE_SQLITE_FALLBACK", False):
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+elif IS_VERCEL:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": _TEMP_ROOT / "smartprint_vercel.sqlite3",
         }
     }
 else:
@@ -147,19 +161,21 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+WHITENOISE_USE_FINDERS = IS_VERCEL
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
     },
 }
 
 # Public media is strictly for non-sensitive shop logos and public shop QR posters
-_TEMP_ROOT = Path(tempfile.gettempdir())
 MEDIA_URL = "/media/"
 MEDIA_ROOT = (_TEMP_ROOT / "smartprint_media") if IS_VERCEL else (BASE_DIR / "media")
+if IS_VERCEL:
+    MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 # Private media is NEVER served directly by Nginx/Django static URLs
 _private_media_raw = os.getenv(
