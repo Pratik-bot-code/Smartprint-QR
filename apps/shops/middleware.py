@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.utils.deprecation import MiddlewareMixin
 
-from apps.shops.models import ShopStaff
+from apps.shops.models import Shop, ShopStaff
 
 
 class ActiveShopMiddleware(MiddlewareMixin):
@@ -13,6 +13,10 @@ class ActiveShopMiddleware(MiddlewareMixin):
         request.shop_membership = None
         request.user_shops = []
 
+        # Skip database work for static/public media asset requests
+        if request.path.startswith(("/static/", "/media/")):
+            return
+
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated:
             return
@@ -22,6 +26,25 @@ class ActiveShopMiddleware(MiddlewareMixin):
             .filter(user=user, is_active=True, shop__is_active=True)
             .order_by("shop__name")
         )
+
+        # Auto-heal missing owner membership if user owns an active shop without a ShopStaff row
+        if not memberships:
+            owned_shops = list(
+                Shop.objects.select_related("settings").filter(owner=user, is_active=True).order_by("name")
+            )
+            if owned_shops:
+                for owned in owned_shops:
+                    ShopStaff.objects.update_or_create(
+                        shop=owned,
+                        user=user,
+                        defaults={"role": ShopStaff.StaffRole.OWNER, "is_active": True},
+                    )
+                memberships = list(
+                    ShopStaff.objects.select_related("shop", "shop__settings")
+                    .filter(user=user, is_active=True, shop__is_active=True)
+                    .order_by("shop__name")
+                )
+
         request.user_shops = [m.shop for m in memberships]
         if not memberships:
             return

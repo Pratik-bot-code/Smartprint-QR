@@ -329,3 +329,138 @@ def test_staff_creation_login_and_deactivation(client, shop_factory):
     )
     assert blocked_login.status_code == 200
     assert b"staff access is currently inactive" in blocked_login.content
+
+
+@pytest.mark.django_db
+def test_complete_e2e_owner_and_employee_workflow_with_settings_and_qr(client):
+    # 1. REGISTER SHOP -> AUTOMATIC LOGIN -> OPEN DASHBOARD -> DOWNLOAD QR -> OPEN SHOP SETTINGS -> LOGOUT -> LOGIN AGAIN
+    reg = client.post(
+        reverse("accounts:register"),
+        {
+            "full_name": "E2E Owner",
+            "username": "e2e_owner",
+            "email": "e2e_owner@example.com",
+            "phone": "9822223333",
+            "shop_name": "E2E Print Studio",
+            "city": "Mumbai",
+            "password": "OwnerPassword#2026",
+            "confirm_password": "OwnerPassword#2026",
+        },
+    )
+    assert reg.status_code == 302
+    assert reg.url == reverse("dashboard:overview")
+
+    # Open Dashboard & Settings & Download QR
+    assert client.get(reverse("dashboard:overview")).status_code == 200
+    assert client.get(reverse("dashboard:qr_download_png")).status_code == 200
+    assert client.get(reverse("dashboard:qr_download_pdf")).status_code == 200
+    assert client.get(reverse("dashboard:settings")).status_code == 200
+
+    # Logout clears session
+    client.post(reverse("accounts:logout"))
+    assert client.get(reverse("dashboard:overview")).status_code == 302
+
+    # Login again with email & access dashboard + settings
+    relogin = client.post(
+        reverse("accounts:login"),
+        {"username": "e2e_owner@example.com", "password": "OwnerPassword#2026"},
+    )
+    assert relogin.status_code == 302
+    assert client.get(reverse("dashboard:overview")).status_code == 200
+    assert client.get(reverse("dashboard:settings")).status_code == 200
+
+    # Create employee (operator without pricing/staff/settings permissions)
+    client.post(
+        reverse("dashboard:staff"),
+        {
+            "action": "add_staff",
+            "username": "emp_operator",
+            "email": "emp@example.com",
+            "phone": "9822224444",
+            "password": "EmployeePass#2026",
+            "role": "operator",
+            "can_manage_orders": "on",
+            "can_confirm_cash": "on",
+        },
+    )
+    client.post(reverse("accounts:logout"))
+
+    # Employee logs in
+    emp_login = client.post(
+        reverse("accounts:login"),
+        {"username": "emp_operator", "password": "EmployeePass#2026"},
+    )
+    assert emp_login.status_code == 302
+    assert emp_login.url == reverse("dashboard:overview")
+
+    # Allowed routes for operator
+    assert client.get(reverse("dashboard:overview")).status_code == 200
+    assert client.get(reverse("dashboard:orders")).status_code == 200
+    assert client.get(reverse("dashboard:qr_download_png")).status_code == 200
+
+    # Restricted routes blocked with 403 (never treated as owner)
+    assert client.get(reverse("dashboard:settings")).status_code == 403
+    assert client.post(reverse("dashboard:qr_regenerate")).status_code == 403
+    assert client.get(reverse("dashboard:staff")).status_code == 403
+    assert client.get(reverse("dashboard:pricing")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_password_reset_flow_and_account_repair_command(client, shop_factory, mailoutbox):
+    from django.core.management import call_command
+
+    owner, shop = shop_factory("reset_owner", "reset_owner@example.com", "Reset Shop")
+
+    # Password reset request sends reset email
+    reset_resp = client.post(reverse("accounts:password_reset"), {"email": "reset_owner@example.com"})
+    assert reset_resp.status_code == 302
+    assert len(mailoutbox) == 1
+    body = mailoutbox[0].body
+    # Extract /accounts/reset/<uid>/<token>/ path
+    import re
+    m = re.search(r"(/accounts/reset/[^/\s]+/[^/\s]+/)", body)
+    assert m is not None
+    confirm_url = m.group(1)
+
+    # Follow reset confirm link and set new password
+    get_confirm = client.get(confirm_url, follow=True)
+    assert get_confirm.status_code == 200
+    post_confirm = client.post(
+        get_confirm.request["PATH_INFO"],
+        {"new_password1": "BrandNewPass#2026", "new_password2": "BrandNewPass#2026"},
+        follow=True,
+    )
+    assert post_confirm.status_code == 200
+
+    # Verify login works with the new password
+    login_resp = client.post(
+        reverse("accounts:login"),
+        {"username": "reset_owner", "password": "BrandNewPass#2026"},
+    )
+    assert login_resp.status_code == 302
+    assert login_resp.url == reverse("dashboard:overview")
+
+    # Test repair_accounts restores missing ShopStaff OWNER link
+    ShopStaff.objects.filter(shop=shop, user=owner).delete()
+    call_command("repair_accounts")
+    assert ShopStaff.objects.filter(shop=shop, user=owner, role=ShopStaff.StaffRole.OWNER, is_active=True).exists()
+
+
+@pytest.mark.django_db
+def test_public_shop_portal_cache_and_invalidation(client, shop_factory):
+    owner, shop = shop_factory("cache_owner", "cache@example.com", "Cached Shop")
+    portal_url = reverse("orders:customer_shop_portal", kwargs={"slug": shop.slug})
+
+    r1 = client.get(portal_url)
+    assert r1.status_code == 200
+    assert b"Cached Shop" in r1.content
+    assert b'name="viewport"' in r1.content
+
+    # Warmed cache reduces queries on subsequent visits and invalidates on shop update
+    r2 = client.get(portal_url)
+    assert r2.status_code == 200
+
+    shop.name = "Cached Shop Updated"
+    shop.save()
+    r3 = client.get(portal_url)
+    assert b"Cached Shop Updated" in r3.content

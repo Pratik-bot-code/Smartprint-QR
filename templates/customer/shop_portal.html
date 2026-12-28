@@ -401,6 +401,6 @@ window.SMARTPRINT_SHOP_CONFIG = {
   initialDocs: {{ draft_docs_json|safe }}
 };
 </script>
-<script src="{% static 'js/photo-studio.js' %}"></script>
-<script src="{% static 'js/customer-order.js' %}"></script>
+<script src="{% static 'js/photo-studio.js' %}" defer></script>
+<script src="{% static 'js/customer-order.js' %}" defer></script>
 {% endblock %}

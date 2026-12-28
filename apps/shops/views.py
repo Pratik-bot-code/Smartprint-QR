@@ -3,7 +3,7 @@ from __future__ import annotations
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F
 from django.http import HttpResponse
@@ -115,7 +115,9 @@ def qr_download_pdf_view(request):
 @shop_staff_required()
 @require_POST
 def regenerate_qr_view(request):
-    shop, _ = get_active_shop_and_membership(request)
+    shop, membership = get_active_shop_and_membership(request)
+    if membership.role not in {ShopStaff.StaffRole.OWNER, ShopStaff.StaffRole.MANAGER}:
+        raise PermissionDenied("Only shop owners or managers can regenerate the shop QR code.")
     generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
     record_audit(action="shop.qr_regenerated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
     messages.success(request, "Shop QR code and counter poster PDF regenerated.")
@@ -202,6 +204,8 @@ def staff_management_view(request):
 @shop_staff_required()
 def shop_settings_view(request):
     shop, membership = get_active_shop_and_membership(request)
+    if membership.role not in {ShopStaff.StaffRole.OWNER, ShopStaff.StaffRole.MANAGER}:
+        raise PermissionDenied("Only shop owners or managers can edit shop settings.")
     shop_settings = shop.settings
     if request.method == "POST":
         shop.name = (request.POST.get("name") or shop.name).strip()

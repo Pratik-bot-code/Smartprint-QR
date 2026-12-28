@@ -19,7 +19,10 @@
             <input type="text" id="loginUsername" name="username" value="{{ entered_username|default:'' }}" class="form-control rounded-3" placeholder="Enter username or email" required autofocus>
           </div>
           <div class="mb-4">
-            <label class="form-label fw-semibold small" for="loginPassword">Password</label>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label fw-semibold small mb-0" for="loginPassword">Password</label>
+              <a href="{% url 'accounts:password_reset' %}" class="small text-decoration-none">Forgot password?</a>
+            </div>
             <div class="input-group">
               <input type="password" id="loginPassword" name="password" class="form-control rounded-start-3" placeholder="Enter your password" required>
               <button type="button" class="btn btn-outline-secondary rounded-end-3" data-toggle-password="loginPassword" aria-label="Show password" title="Show password">

@@ -3,8 +3,8 @@ Base Django 5.2 settings for SmartPrint QR.
 """
 from __future__ import annotations
 
+import hashlib
 import os
-import secrets
 import tempfile
 from pathlib import Path
 
@@ -32,9 +32,18 @@ IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
     if IS_VERCEL:
-        # Ephemeral cryptographic key so initial Vercel deploys boot without 500;
-        # set DJANGO_SECRET_KEY in Vercel Environment Variables for persistent sessions.
-        SECRET_KEY = secrets.token_urlsafe(50)
+        # Derive a deterministic deployment-consistent key across serverless containers if
+        # DJANGO_SECRET_KEY was omitted; always set DJANGO_SECRET_KEY in Vercel for best security.
+        seed_material = "|".join(
+            [
+                os.getenv("VERCEL_PROJECT_ID", ""),
+                os.getenv("VERCEL_GIT_REPO_ID", ""),
+                os.getenv("VERCEL_PROJECT_PRODUCTION_URL", ""),
+                os.getenv("DATABASE_URL", "") or os.getenv("POSTGRES_URL", ""),
+                "smartprint-qr-vercel-fallback-v1",
+            ]
+        )
+        SECRET_KEY = hashlib.sha256(seed_material.encode("utf-8")).hexdigest()
     else:
         SECRET_KEY = "dev-only-insecure-change-me-smartprint-qr-secret-key-2026-xyz"
 DEBUG = env_bool("DJANGO_DEBUG", False)
@@ -46,14 +55,20 @@ CSRF_TRUSTED_ORIGINS = env_list(
 if IS_VERCEL:
     if ".vercel.app" not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(".vercel.app")
-    vercel_url = os.getenv("VERCEL_URL", "").strip()
-    if vercel_url and vercel_url not in ALLOWED_HOSTS:
-        ALLOWED_HOSTS.append(vercel_url)
+    for env_host in (os.getenv("VERCEL_URL", "").strip(), os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").strip()):
+        if env_host:
+            if env_host not in ALLOWED_HOSTS:
+                ALLOWED_HOSTS.append(env_host)
+            origin = f"https://{env_host}"
+            if origin not in CSRF_TRUSTED_ORIGINS:
+                CSRF_TRUSTED_ORIGINS.append(origin)
     if "https://*.vercel.app" not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")
 SITE_BASE_URL = os.getenv(
     "SITE_BASE_URL",
-    f"https://{os.getenv('VERCEL_URL')}" if (IS_VERCEL and os.getenv("VERCEL_URL")) else "http://127.0.0.1:8000",
+    f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL') or os.getenv('VERCEL_URL')}"
+    if (IS_VERCEL and (os.getenv("VERCEL_PROJECT_PRODUCTION_URL") or os.getenv("VERCEL_URL")))
+    else "http://127.0.0.1:8000",
 ).rstrip("/")
 
 INSTALLED_APPS = [
@@ -228,6 +243,14 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 30 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "smartprint-qr-cache",
+        "TIMEOUT": 300,
+    }
+}
 
 # DRF settings
 REST_FRAMEWORK = {

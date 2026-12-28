@@ -60,12 +60,28 @@ def login_view(request):
             ).exists():
                 messages.error(request, "Your staff access is currently inactive. Please contact your shop owner.")
             else:
+                # Auto-heal owner membership if Shop exists without ShopStaff row
+                if not user.shop_memberships.filter(is_active=True, shop__is_active=True).exists():
+                    owned = Shop.objects.filter(owner=user, is_active=True).first()
+                    if owned is not None:
+                        from apps.shops.models import ShopStaff
+
+                        ShopStaff.objects.update_or_create(
+                            shop=owned,
+                            user=user,
+                            defaults={"role": ShopStaff.StaffRole.OWNER, "is_active": True},
+                        )
+
                 login(request, user)
                 request.session.save()
                 record_audit(action="auth.login", actor=user, request=request)
                 raw_next = (request.POST.get("next") or request.GET.get("next") or "").strip()
-                if raw_next and url_has_allowed_host_and_scheme(
-                    raw_next, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+                if (
+                    raw_next
+                    and not raw_next.startswith(("/accounts/login", "/accounts/register"))
+                    and url_has_allowed_host_and_scheme(
+                        raw_next, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+                    )
                 ):
                     return redirect(raw_next)
                 if user.shop_memberships.filter(is_active=True, shop__is_active=True).exists():

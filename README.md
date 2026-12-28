@@ -8,7 +8,7 @@ Customers scan a printing shop's counter QR code on their phone—no app install
 
 ## Core Modules
 
-- **Multi-Shop SaaS Backend (`apps/shops`, `apps/core`):** Atomic shop registration with automatic login, normalized email/phone duplicate protection, database-backed persistent sessions, role-based staff permissions, customer & payment directories, profile/password management, and immutable audit logs.
+- **Multi-Shop SaaS Backend (`apps/shops`, `apps/core`):** Atomic shop registration with automatic login, normalized email/phone duplicate protection, database-backed persistent sessions, password reset workflow, `repair_accounts` DB integrity command, role-based staff permissions, customer & payment directories, profile/password management, and immutable audit logs.
 - **Shop QR System (`apps/shops/services.py`):** Unique cryptographic shop QR codes (`PNG` + printable A4 counter standee `PDF`) served through authenticated shop endpoints, plus scan analytics.
 - **Private Document Pipeline & Photo Studio (`apps/documents`):** Magic-byte + PyMuPDF/Pillow validation, encrypted-PDF rejection, private storage outside webroot, short-lived signed access links, scheduled retention cleanup, Indian/US Passport Photo sheets (4x6 / A4), background replacement, scan enhance, and CR80 Aadhaar/PAN print layout.
 - **Dynamic Pricing Engine (`apps/pricing`):** Configurable rates by paper size (`A4`, `A3`, `A5`, `Legal`, `Photo 4x6`, `Photo A4`), paper type, B&W/Colour, single/double-sided, N-up imposition, finishing services, bulk/shop discounts, minimum order charge, and tax. Freezes a full price snapshot on every order.

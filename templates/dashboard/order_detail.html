@@ -62,7 +62,7 @@
       <div class="border rounded-3 p-3 mb-3 d-flex flex-column flex-sm-row gap-3 align-items-sm-center justify-content-between">
         <div class="d-flex gap-3 align-items-center">
           {% if entry.preview_url %}
-            <img src="{{ entry.preview_url }}" alt="Preview" class="sp-doc-thumb">
+            <img src="{{ entry.preview_url }}" alt="Preview" loading="lazy" class="sp-doc-thumb">
           {% else %}
             <div class="sp-doc-thumb d-flex align-items-center justify-content-center small text-muted">Deleted</div>
           {% endif %}

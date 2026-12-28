@@ -29,12 +29,14 @@
       <div class="mb-3 small">
         Total QR Scans Recorded: <strong class="fs-5 text-primary">{{ qr_code.scan_count }}</strong>
       </div>
+      {% if shop_membership.role == 'owner' or shop_membership.role == 'manager' %}
       <form method="post" action="{% url 'dashboard:qr_regenerate' %}">
         {% csrf_token %}
         <button class="btn btn-sp-outline btn-sm">
           <i class="bi bi-arrow-repeat me-1"></i>Regenerate QR &amp; Standee PDF
         </button>
       </form>
+      {% endif %}
     </div>
   </div>
 </div>

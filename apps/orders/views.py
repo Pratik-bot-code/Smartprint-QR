@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -15,18 +16,42 @@ from apps.orders.services import OrderCreationError, create_customer_order
 from apps.payments.services import is_razorpay_live_configured
 from apps.pricing.models import ExtraService, PaperSizeConfig, PricingRule, ShopPricingProfile
 from apps.shops.models import Shop
+from apps.shops.signals import public_shop_cache_key
 
 
 def customer_shop_portal(request, slug: str):
     """Mobile-first public ordering page opened after scanning a shop's QR code."""
-    shop = get_object_or_404(Shop.objects.select_related("settings"), slug=slug, is_active=True)
-    customer_token = get_or_create_customer_token(request)
-    paper_sizes = list(PaperSizeConfig.objects.filter(shop=shop, is_enabled=True).order_by("code"))
-    rules = list(PricingRule.objects.filter(shop=shop, is_active=True))
-    extras = list(ExtraService.objects.filter(shop=shop, is_active=True))
-    pricing_profile, _ = ShopPricingProfile.objects.get_or_create(shop=shop)
+    cache_key = public_shop_cache_key(slug)
+    cached = cache.get(cache_key)
+    if cached is None:
+        shop = get_object_or_404(
+            Shop.objects.select_related("settings", "pricing_profile"),
+            slug=slug,
+            is_active=True,
+        )
+        paper_sizes = list(PaperSizeConfig.objects.filter(shop=shop, is_enabled=True).order_by("code"))
+        rules = list(PricingRule.objects.filter(shop=shop, is_active=True))
+        extras = list(ExtraService.objects.filter(shop=shop, is_active=True))
+        pricing_profile = getattr(shop, "pricing_profile", None) or ShopPricingProfile.objects.get_or_create(shop=shop)[0]
+        cached = {
+            "shop": shop,
+            "shop_settings": shop.settings,
+            "paper_sizes": paper_sizes,
+            "rules": rules,
+            "extras": extras,
+            "pricing_profile": pricing_profile,
+        }
+        cache.set(cache_key, cached, timeout=180)
+    else:
+        shop = cached["shop"]
+        paper_sizes = cached["paper_sizes"]
+        rules = cached["rules"]
+        extras = cached["extras"]
+        pricing_profile = cached["pricing_profile"]
 
-    # Restore any unattached draft documents from this customer's session
+    customer_token = get_or_create_customer_token(request)
+
+    # Restore any unattached draft documents from this customer's session (never cached globally)
     draft_docs = UploadedDocument.objects.filter(
         shop=shop,
         customer_session_token=customer_token,
@@ -49,7 +74,7 @@ def customer_shop_portal(request, slug: str):
         for d in draft_docs
     ]
 
-    shop_settings = shop.settings
+    shop_settings = cached["shop_settings"]
     return render(
         request,
         "customer/shop_portal.html",
