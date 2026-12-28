@@ -6,7 +6,7 @@
     <aside class="col-lg-3 col-xl-2 sp-sidebar p-3">
       <div class="mb-3">
         <div class="small text-uppercase text-muted fw-bold mb-1" style="font-size: 0.72rem;">Active Printing Shop</div>
-        <div class="fw-bold sp-navy-text">{{ active_shop.name }}</div>
+        <div class="fw-bold sp-navy-text">{{ active_shop.name|default:"No Shop Selected" }}</div>
         {% if user_shops|length > 1 %}
         <div class="dropdown mt-1">
           <button class="btn btn-sm btn-sp-outline dropdown-toggle w-100 text-start" type="button" data-bs-toggle="dropdown">
@@ -52,9 +52,11 @@
       </nav>
 
       <hr>
+      {% if active_shop %}
       <a href="{% url 'orders:customer_shop_portal' slug=active_shop.slug %}" target="_blank" class="btn btn-sp-outline btn-sm w-100 mb-2">
         <i class="bi bi-box-arrow-up-right me-1"></i>Customer Page
       </a>
+      {% endif %}
       <a href="{% url 'shops:register_shop' %}" class="btn btn-light btn-sm w-100 border">
         <i class="bi bi-plus-lg me-1"></i>Add Branch Shop
       </a>

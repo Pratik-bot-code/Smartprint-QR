@@ -106,3 +106,20 @@ window.SmartPrintUI = (() => {
 
   return { getCsrfToken, showLoading, hideLoading, toast, confirmDialog, escapeHtml, apiJson };
 })();
+
+document.addEventListener('click', (e) => {
+  const toggleBtn = e.target.closest('[data-toggle-password]');
+  if (!toggleBtn) return;
+  const targetId = toggleBtn.getAttribute('data-toggle-password');
+  const input = document.getElementById(targetId);
+  if (!input) return;
+  const isPassword = input.type === 'password';
+  input.type = isPassword ? 'text' : 'password';
+  const icon = toggleBtn.querySelector('i');
+  if (icon) {
+    icon.classList.toggle('bi-eye', !isPassword);
+    icon.classList.toggle('bi-eye-slash', isPassword);
+  }
+  toggleBtn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+  toggleBtn.setAttribute('title', isPassword ? 'Hide password' : 'Show password');
+});

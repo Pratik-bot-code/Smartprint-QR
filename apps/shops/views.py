@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -33,14 +34,14 @@ def switch_active_shop_view(request, shop_id):
     return redirect("dashboard:overview")
 
 
-@shop_staff_required()
+@login_required
 def register_additional_shop_view(request):
-    """Allow an existing logged-in owner to add another printing shop branch."""
+    """Allow a logged-in owner (or user without an active shop) to create a printing shop."""
     if request.method == "POST":
         name = (request.POST.get("shop_name") or "").strip()
         if not name:
             messages.error(request, "Shop name is required.")
-            return redirect("dashboard:overview")
+            return redirect("shops:register_shop")
         shop = Shop.objects.create(
             owner=request.user,
             name=name,

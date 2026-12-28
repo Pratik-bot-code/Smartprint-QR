@@ -8,44 +8,67 @@
       <div class="sp-card p-4 p-md-5">
         <h3 class="fw-bold sp-navy-text mb-1">Register Your Printing Shop</h3>
         <p class="text-muted small mb-4">Get your instant shop QR code, printable counter standee, and admin dashboard.</p>
+
+        {% if vercel_ephemeral_db %}
+        <div class="alert alert-warning border-0 rounded-3 small mb-3">
+          <i class="bi bi-database-exclamation me-1"></i>
+          <strong>Preview Database Mode:</strong> Set <code>DATABASE_URL</code> (PostgreSQL) and <code>DJANGO_SECRET_KEY</code> in Vercel Environment Variables so registered shop accounts persist permanently.
+        </div>
+        {% endif %}
+
         <form method="post">
           {% csrf_token %}
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Owner Username</label>
-              <input type="text" name="username" value="{{ form_data.username|default:'' }}" class="form-control rounded-3" required>
+              <label class="form-label fw-semibold small" for="regUsername">Owner Username</label>
+              <input type="text" id="regUsername" name="username" value="{{ form_data.username|default:'' }}" class="form-control rounded-3" placeholder="e.g. pratik_print" minlength="3" pattern="[A-Za-z0-9_.+@-]+" title="Letters, numbers, and @/./+/-/_ only (no spaces)" required>
             </div>
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Email Address</label>
-              <input type="email" name="email" value="{{ form_data.email|default:'' }}" class="form-control rounded-3" required>
+              <label class="form-label fw-semibold small" for="regEmail">Email Address</label>
+              <input type="email" id="regEmail" name="email" value="{{ form_data.email|default:'' }}" class="form-control rounded-3" placeholder="you@example.com" required>
             </div>
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Mobile Number</label>
-              <input type="text" name="phone" value="{{ form_data.phone|default:'' }}" class="form-control rounded-3" placeholder="+91...">
+              <label class="form-label fw-semibold small" for="regPhone">Mobile Number</label>
+              <input type="text" id="regPhone" name="phone" value="{{ form_data.phone|default:'' }}" class="form-control rounded-3" placeholder="+91...">
             </div>
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Shop Name</label>
-              <input type="text" name="shop_name" value="{{ form_data.shop_name|default:'' }}" class="form-control rounded-3" placeholder="e.g. City Print & Photo Hub" required>
+              <label class="form-label fw-semibold small" for="regShopName">Shop Name</label>
+              <input type="text" id="regShopName" name="shop_name" value="{{ form_data.shop_name|default:'' }}" class="form-control rounded-3" placeholder="e.g. City Print & Photo Hub" required>
             </div>
             <div class="col-md-8">
-              <label class="form-label fw-semibold small">Shop Address</label>
-              <input type="text" name="address_line1" value="{{ form_data.address_line1|default:'' }}" class="form-control rounded-3" placeholder="Street, landmark">
+              <label class="form-label fw-semibold small" for="regAddress">Shop Address</label>
+              <input type="text" id="regAddress" name="address_line1" value="{{ form_data.address_line1|default:'' }}" class="form-control rounded-3" placeholder="Street, landmark">
             </div>
             <div class="col-md-4">
-              <label class="form-label fw-semibold small">City</label>
-              <input type="text" name="city" value="{{ form_data.city|default:'' }}" class="form-control rounded-3">
+              <label class="form-label fw-semibold small" for="regCity">City</label>
+              <input type="text" id="regCity" name="city" value="{{ form_data.city|default:'' }}" class="form-control rounded-3">
             </div>
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Password (min 10 chars)</label>
-              <input type="password" name="password" class="form-control rounded-3" minlength="10" required>
+              <label class="form-label fw-semibold small" for="regPassword">Password (min 10 chars)</label>
+              <div class="input-group">
+                <input type="password" id="regPassword" name="password" class="form-control rounded-start-3" minlength="10" placeholder="At least 10 characters" required>
+                <button type="button" class="btn btn-outline-secondary rounded-end-3" data-toggle-password="regPassword" aria-label="Show password" title="Show password">
+                  <i class="bi bi-eye"></i>
+                </button>
+              </div>
+              <div class="form-text small">Avoid common passwords or repeating your username.</div>
             </div>
             <div class="col-md-6">
-              <label class="form-label fw-semibold small">Confirm Password</label>
-              <input type="password" name="confirm_password" class="form-control rounded-3" minlength="10" required>
+              <label class="form-label fw-semibold small" for="regConfirmPassword">Confirm Password</label>
+              <div class="input-group">
+                <input type="password" id="regConfirmPassword" name="confirm_password" class="form-control rounded-start-3" minlength="10" placeholder="Re-enter password" required>
+                <button type="button" class="btn btn-outline-secondary rounded-end-3" data-toggle-password="regConfirmPassword" aria-label="Show password" title="Show password">
+                  <i class="bi bi-eye"></i>
+                </button>
+              </div>
             </div>
           </div>
           <button type="submit" class="btn btn-sp-primary w-100 py-2 mt-4">Create Shop &amp; Generate QR Code</button>
         </form>
+        <hr class="my-4">
+        <div class="text-center small text-muted">
+          Already registered? <a href="{% url 'accounts:login' %}" class="fw-semibold text-decoration-none">Sign in to your shop</a>
+        </div>
       </div>
     </div>
   </div>

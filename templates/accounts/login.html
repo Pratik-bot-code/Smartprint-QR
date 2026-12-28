@@ -8,18 +8,41 @@
       <div class="sp-card p-4 p-md-5">
         <h3 class="fw-bold sp-navy-text mb-1">Shop Owner &amp; Staff Login</h3>
         <p class="text-muted small mb-4">Sign in to manage orders, pricing, printers, and reports.</p>
+
+        {% if vercel_ephemeral_db %}
+        <div class="alert alert-warning border-0 rounded-3 small mb-3">
+          <i class="bi bi-database-exclamation me-1"></i>
+          <strong>Preview Database Mode:</strong> No external PostgreSQL <code>DATABASE_URL</code> is configured in Vercel yet, so newly registered shops are temporary across server restarts. You can still test the demo shop login (<code>demo_owner</code>).
+        </div>
+        {% endif %}
+
         <form method="post">
           {% csrf_token %}
+          {% if request.GET.next %}
+            <input type="hidden" name="next" value="{{ request.GET.next }}">
+          {% endif %}
           <div class="mb-3">
-            <label class="form-label fw-semibold small">Username or Email</label>
-            <input type="text" name="username" class="form-control rounded-3" required autofocus>
+            <label class="form-label fw-semibold small" for="loginUsername">Username or Email</label>
+            <input type="text" id="loginUsername" name="username" value="{{ entered_username|default:'' }}" class="form-control rounded-3" placeholder="Enter username or email" required autofocus>
           </div>
           <div class="mb-4">
-            <label class="form-label fw-semibold small">Password</label>
-            <input type="password" name="password" class="form-control rounded-3" required>
+            <label class="form-label fw-semibold small" for="loginPassword">Password</label>
+            <div class="input-group">
+              <input type="password" id="loginPassword" name="password" class="form-control rounded-start-3" placeholder="Enter your password" required>
+              <button type="button" class="btn btn-outline-secondary rounded-end-3" data-toggle-password="loginPassword" aria-label="Show password" title="Show password">
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
           </div>
           <button type="submit" class="btn btn-sp-primary w-100 py-2">Sign In to Dashboard</button>
         </form>
+
+        {% if vercel_ephemeral_db %}
+        <button type="button" class="btn btn-sp-outline btn-sm w-100 mt-2" onclick="document.getElementById('loginUsername').value='demo_owner'; document.getElementById('loginPassword').value='SmartPrintDemo#2026';">
+          <i class="bi bi-magic me-1"></i>Fill Demo Owner Credentials
+        </button>
+        {% endif %}
+
         <hr class="my-4">
         <div class="text-center small text-muted">
           New printing shop? <a href="{% url 'accounts:register' %}" class="fw-semibold text-decoration-none">Create your shop account</a>
