@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+from django.contrib import messages
+from django.db.models import F
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from apps.core.audit import record_audit
+from apps.core.models import User
+from apps.shops.models import Shop, ShopQRCode, ShopStaff
+from apps.shops.permissions import get_active_shop_and_membership, shop_staff_required
+from apps.shops.services import ensure_shop_defaults, generate_shop_qr_assets
+
+
+def qr_entry_view(request, public_token: str):
+    """Public endpoint encoded inside each shop's physical QR code."""
+    shop = get_object_or_404(Shop, public_token=public_token, is_active=True)
+    ShopQRCode.objects.filter(shop=shop).update(scan_count=F("scan_count") + 1)
+    return redirect("orders:customer_shop_portal", slug=shop.slug)
+
+
+@shop_staff_required()
+def switch_active_shop_view(request, shop_id):
+    membership = get_object_or_404(
+        ShopStaff,
+        user=request.user,
+        shop_id=shop_id,
+        is_active=True,
+        shop__is_active=True,
+    )
+    request.session["active_shop_id"] = str(membership.shop_id)
+    messages.success(request, f"Switched active shop to {membership.shop.name}.")
+    return redirect("dashboard:overview")
+
+
+@shop_staff_required()
+def register_additional_shop_view(request):
+    """Allow an existing logged-in owner to add another printing shop branch."""
+    if request.method == "POST":
+        name = (request.POST.get("shop_name") or "").strip()
+        if not name:
+            messages.error(request, "Shop name is required.")
+            return redirect("dashboard:overview")
+        shop = Shop.objects.create(
+            owner=request.user,
+            name=name,
+            address_line1=(request.POST.get("address_line1") or "").strip(),
+            city=(request.POST.get("city") or "").strip(),
+            contact_phone=(request.POST.get("contact_phone") or "").strip(),
+            contact_email=(request.POST.get("contact_email") or request.user.email).strip(),
+        )
+        ensure_shop_defaults(shop, base_url=f"{request.scheme}://{request.get_host()}")
+        request.session["active_shop_id"] = str(shop.id)
+        record_audit(action="shop.created_branch", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
+        messages.success(request, f"Created new shop '{shop.name}'.")
+        return redirect("dashboard:overview")
+    return render(request, "dashboard/add_shop.html")
+
+
+@shop_staff_required()
+def qr_management_view(request):
+    shop, _ = get_active_shop_and_membership(request)
+    qr_code = getattr(shop, "qr_code", None)
+    if qr_code is None:
+        qr_code = generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
+    return render(request, "dashboard/qr_code.html", {"shop": shop, "qr_code": qr_code})
+
+
+@shop_staff_required()
+@require_POST
+def regenerate_qr_view(request):
+    shop, _ = get_active_shop_and_membership(request)
+    generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
+    record_audit(action="shop.qr_regenerated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
+    messages.success(request, "Shop QR code and counter poster PDF regenerated.")
+    return redirect("dashboard:qr_code")
+
+
+@shop_staff_required("can_manage_staff")
+def staff_management_view(request):
+    shop, _ = get_active_shop_and_membership(request, "can_manage_staff")
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "add_staff":
+            username = (request.POST.get("username") or "").strip()
+            email = (request.POST.get("email") or "").strip().lower()
+            password = request.POST.get("password") or ""
+            role = request.POST.get("role") or ShopStaff.StaffRole.OPERATOR
+            if not username or not email or len(password) < 10:
+                messages.error(request, "Username, valid email, and password (10+ chars) are required.")
+            elif User.objects.filter(username__iexact=username).exists() or User.objects.filter(email__iexact=email).exists():
+                messages.error(request, "User with that username or email already exists.")
+            else:
+                new_user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=password,
+                    role=User.Role.SHOP_STAFF,
+                )
+                ShopStaff.objects.create(
+                    shop=shop,
+                    user=new_user,
+                    role=role,
+                    can_manage_orders=bool(request.POST.get("can_manage_orders")),
+                    can_confirm_cash=bool(request.POST.get("can_confirm_cash")),
+                    can_manage_pricing=bool(request.POST.get("can_manage_pricing")),
+                    can_manage_printers=bool(request.POST.get("can_manage_printers")),
+                    can_view_reports=bool(request.POST.get("can_view_reports")),
+                )
+                record_audit(
+                    action="staff.added",
+                    shop=shop,
+                    actor=request.user,
+                    target_type="User",
+                    target_id=new_user.id,
+                    request=request,
+                    metadata={"username": username, "role": role},
+                )
+                messages.success(request, f"Added staff member '{username}'.")
+        elif action == "toggle_staff":
+            member_id = request.POST.get("member_id")
+            member = get_object_or_404(ShopStaff, id=member_id, shop=shop)
+            if member.role == ShopStaff.StaffRole.OWNER:
+                messages.error(request, "Shop owner membership cannot be deactivated.")
+            else:
+                member.is_active = not member.is_active
+                member.save(update_fields=["is_active", "updated_at"])
+                record_audit(
+                    action="staff.toggled",
+                    shop=shop,
+                    actor=request.user,
+                    target_type="ShopStaff",
+                    target_id=member.id,
+                    request=request,
+                    metadata={"is_active": member.is_active},
+                )
+                messages.success(request, f"Updated status for {member.user.username}.")
+        return redirect("dashboard:staff")
+
+    members = shop.staff_members.select_related("user").order_by("role", "user__username")
+    return render(request, "dashboard/staff.html", {"shop": shop, "members": members})
+
+
+@shop_staff_required()
+def shop_settings_view(request):
+    shop, membership = get_active_shop_and_membership(request)
+    shop_settings = shop.settings
+    if request.method == "POST":
+        shop.name = (request.POST.get("name") or shop.name).strip()
+        shop.tagline = (request.POST.get("tagline") or "").strip()
+        shop.address_line1 = (request.POST.get("address_line1") or "").strip()
+        shop.address_line2 = (request.POST.get("address_line2") or "").strip()
+        shop.city = (request.POST.get("city") or "").strip()
+        shop.state = (request.POST.get("state") or "").strip()
+        shop.pincode = (request.POST.get("pincode") or "").strip()
+        shop.contact_phone = (request.POST.get("contact_phone") or "").strip()
+        shop.contact_email = (request.POST.get("contact_email") or "").strip()
+        shop.gst_number = (request.POST.get("gst_number") or "").strip()
+        shop.is_accepting_orders = bool(request.POST.get("is_accepting_orders"))
+        if request.FILES.get("logo"):
+            shop.logo = request.FILES["logo"]
+        shop.save()
+
+        shop_settings.allow_cash_payment = bool(request.POST.get("allow_cash_payment"))
+        shop_settings.allow_upi_gateway = bool(request.POST.get("allow_upi_gateway"))
+        shop_settings.allow_static_upi_qr = bool(request.POST.get("allow_static_upi_qr"))
+        shop_settings.static_upi_id = (request.POST.get("static_upi_id") or "").strip()
+        shop_settings.static_upi_payee_name = (request.POST.get("static_upi_payee_name") or "").strip()
+        if request.FILES.get("static_upi_qr_image"):
+            shop_settings.static_upi_qr_image = request.FILES["static_upi_qr_image"]
+        shop_settings.auto_print_on_paid_upi = bool(request.POST.get("auto_print_on_paid_upi"))
+        shop_settings.document_retention_hours = max(1, int(request.POST.get("document_retention_hours") or 24))
+        shop_settings.max_upload_file_size_mb = max(1, min(100, int(request.POST.get("max_upload_file_size_mb") or 25)))
+        shop_settings.notify_customer_email = bool(request.POST.get("notify_customer_email"))
+        shop_settings.notify_customer_whatsapp = bool(request.POST.get("notify_customer_whatsapp"))
+        shop_settings.save()
+
+        record_audit(action="shop.settings_updated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
+        messages.success(request, "Shop settings saved successfully.")
+        return redirect("dashboard:settings")
+
+    return render(
+        request,
+        "dashboard/settings.html",
+        {"shop": shop, "shop_settings": shop_settings, "subscription": getattr(shop, "subscription", None)},
+    )

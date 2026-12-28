@@ -1,0 +1,140 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Dashboard Overview – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+  <div>
+    <h2 class="fw-bold sp-navy-text mb-0">Shop Overview</h2>
+    <div class="text-muted small">Real-time orders, revenue, printer status, and recent shop activity.</div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'dashboard:qr_code' %}" class="btn btn-sp-outline btn-sm"><i class="bi bi-qr-code me-1"></i>Download Shop QR</a>
+    <a href="{% url 'dashboard:orders' %}" class="btn btn-sp-primary btn-sm"><i class="bi bi-list-check me-1"></i>Manage Orders</a>
+  </div>
+</div>
+
+{% if needs_verification_jobs > 0 %}
+<div class="alert alert-danger border-0 rounded-4 shadow-sm d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <i class="bi bi-exclamation-octagon-fill me-2"></i>
+    <strong>{{ needs_verification_jobs }} print job(s)</strong> require staff physical outcome verification before retrying.
+  </div>
+  <a href="{% url 'dashboard:printers' %}" class="btn btn-sm btn-danger rounded-3">Verify Now</a>
+</div>
+{% endif %}
+
+<!-- KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="sp-card p-3">
+      <div class="small text-muted">Daily Revenue (Paid)</div>
+      <div class="fs-3 fw-extrabold text-primary mt-1">₹{{ daily_revenue }}</div>
+      <div class="small text-secondary mt-1">Monthly: ₹{{ monthly_revenue }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="sp-card p-3">
+      <div class="small text-muted">Total Orders</div>
+      <div class="fs-3 fw-extrabold sp-navy-text mt-1">{{ counts.total }}</div>
+      <div class="small text-warning mt-1">Pending: {{ counts.pending }} • Processing: {{ counts.processing }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="sp-card p-3">
+      <div class="small text-muted">Completed / Ready</div>
+      <div class="fs-3 fw-extrabold text-success mt-1">{{ counts.completed }} / {{ counts.ready }}</div>
+      <div class="small text-secondary mt-1">Cancelled/Rejected: {{ counts.cancelled }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="sp-card p-3">
+      <div class="small text-muted">Payment Split</div>
+      <div class="small fw-semibold mt-1">UPI: ₹{{ payment_summary.upi_paid }}</div>
+      <div class="small fw-semibold">Cash: ₹{{ payment_summary.cash_paid }}</div>
+      <div class="small text-danger mt-1">Unpaid active: {{ payment_summary.unpaid_count }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <!-- Recent Orders -->
+  <div class="col-xl-8">
+    <div class="sp-card p-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold sp-navy-text mb-0">Recent Orders</h5>
+        <a href="{% url 'dashboard:orders' %}" class="small text-decoration-none fw-semibold">View all →</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Order #</th>
+              <th>Customer</th>
+              <th>Status</th>
+              <th>Payment</th>
+              <th class="text-end">Total</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for o in recent_orders %}
+            <tr>
+              <td class="fw-bold sp-navy-text">{{ o.order_number }}</td>
+              <td>{{ o.customer_name }}</td>
+              <td><span class="badge badge-soft-primary rounded-pill">{{ o.get_status_display }}</span></td>
+              <td>
+                <span class="badge {% if o.payment_status == 'paid' %}badge-soft-success{% else %}badge-soft-warning{% endif %} rounded-pill">
+                  {{ o.get_payment_method_display }} ({{ o.get_payment_status_display }})
+                </span>
+              </td>
+              <td class="text-end fw-bold">₹{{ o.grand_total }}</td>
+              <td class="text-end"><a href="{% url 'dashboard:order_detail' order_id=o.id %}" class="btn btn-sm btn-sp-outline">Open</a></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-center text-muted py-4">No orders yet. Share your shop QR code to receive orders!</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Printers & Popular Services -->
+  <div class="col-xl-4">
+    <div class="sp-card p-4 mb-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Printers &amp; Agents</h5>
+      {% for p in printers %}
+        <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+          <div>
+            <div class="fw-semibold">{{ p.name }} {% if p.is_default %}<span class="badge badge-soft-primary">Default</span>{% endif %}</div>
+            <div class="text-muted">{{ p.status_message }}</div>
+          </div>
+          <span class="badge {% if p.is_online %}badge-soft-success{% else %}badge-soft-danger{% endif %}">{% if p.is_online %}Online{% else %}Offline{% endif %}</span>
+        </div>
+      {% empty %}
+        <div class="text-muted small">No printers synced yet. Connect the Windows Print Agent.</div>
+      {% endfor %}
+      <div class="mt-3 small text-muted">
+        Agents registered: <strong>{{ agents|length }}</strong>
+      </div>
+    </div>
+
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Popular Print Formats</h5>
+      {% for pop in popular_configs %}
+        <div class="d-flex justify-content-between small py-1">
+          <span>{{ pop.paper_size }} ({{ pop.color_mode|upper }})</span>
+          <span class="fw-bold">{{ pop.cnt }} item(s)</span>
+        </div>
+      {% empty %}
+        <div class="text-muted small">Data appears after first orders.</div>
+      {% endfor %}
+      <hr>
+      <h6 class="fw-bold sp-navy-text small mb-2">Recent Activity</h6>
+      {% for log in recent_activities %}
+        <div class="small text-muted mb-1 text-truncate">{{ log.created_at|date:"H:i" }} • {{ log.action }}</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

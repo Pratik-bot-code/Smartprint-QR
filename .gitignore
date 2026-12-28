@@ -1,0 +1,31 @@
+# Virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment & secrets
+.env
+*.local.env
+
+# Local databases & private uploads
+db.sqlite3
+private_media/
+media/
+staticfiles/
+logs/
+*.log
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec.bak
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

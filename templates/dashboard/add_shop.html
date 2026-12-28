@@ -1,0 +1,22 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Add Branch Shop – SmartPrint QR{% endblock %}
+
+{% block dashboard_content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+    <div class="sp-card p-4">
+      <h4 class="fw-bold sp-navy-text mb-3">Add Another Printing Shop Branch</h4>
+      <form method="post">
+        {% csrf_token %}
+        <div class="mb-3"><label class="form-label small fw-semibold">Shop Name</label><input type="text" name="shop_name" class="form-control rounded-3" required></div>
+        <div class="mb-3"><label class="form-label small fw-semibold">Address</label><input type="text" name="address_line1" class="form-control rounded-3"></div>
+        <div class="row g-2 mb-3">
+          <div class="col-md-6"><label class="form-label small fw-semibold">City</label><input type="text" name="city" class="form-control rounded-3"></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Phone</label><input type="text" name="contact_phone" class="form-control rounded-3"></div>
+        </div>
+        <button class="btn btn-sp-primary">Create Branch &amp; Generate QR</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

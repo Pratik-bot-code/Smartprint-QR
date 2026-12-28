@@ -1,0 +1,47 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Shop QR Code – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-1">Shop QR Code &amp; Counter Standee</h2>
+<p class="text-muted small mb-4">Print and display this QR code on your shop counter. Customers scan it with any camera to upload &amp; pay.</p>
+
+<div class="row g-4">
+  <div class="col-md-5">
+    <div class="sp-card p-4 text-center">
+      {% if qr_code.qr_image %}
+        <img src="{{ qr_code.qr_image.url }}" alt="Shop QR" class="img-fluid rounded-3 border p-2 bg-white mb-3" style="max-width: 260px;">
+      {% endif %}
+      <div class="d-grid gap-2">
+        {% if qr_code.qr_image %}
+          <a href="{{ qr_code.qr_image.url }}" download="smartprint_qr_{{ shop.slug }}.png" class="btn btn-sp-primary btn-sm">
+            <i class="bi bi-download me-1"></i>Download QR Image (PNG)
+          </a>
+        {% endif %}
+        {% if qr_code.poster_pdf %}
+          <a href="{{ qr_code.poster_pdf.url }}" download="smartprint_poster_{{ shop.slug }}.pdf" class="btn btn-sp-outline btn-sm">
+            <i class="bi bi-file-earmark-pdf me-1"></i>Download Printable Counter Poster (A4 PDF)
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-7">
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">QR Details &amp; Analytics</h5>
+      <div class="mb-3">
+        <label class="form-label small fw-semibold text-muted">Encoded QR URL</label>
+        <input type="text" class="form-control form-control-sm" value="{{ qr_code.target_url }}" readonly>
+      </div>
+      <div class="mb-3 small">
+        Total QR Scans Recorded: <strong class="fs-5 text-primary">{{ qr_code.scan_count }}</strong>
+      </div>
+      <form method="post" action="{% url 'dashboard:qr_regenerate' %}">
+        {% csrf_token %}
+        <button class="btn btn-sp-outline btn-sm">
+          <i class="bi bi-arrow-repeat me-1"></i>Regenerate QR &amp; Standee PDF
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

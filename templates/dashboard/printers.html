@@ -1,0 +1,145 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Printers &amp; Print Agent – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-1">Printers, Windows Print Agent &amp; Queue</h2>
+<p class="text-muted small mb-4">Manage Windows printers, authenticate Print Agent PCs, and verify uncertain print jobs safely.</p>
+
+{% if new_credentials %}
+<div class="alert alert-success border-0 rounded-4 shadow-sm mb-4">
+  <h6 class="fw-bold mb-1"><i class="bi bi-key-fill me-2"></i>New Agent Credentials Created (Copy Now!)</h6>
+  <div class="small">Device Name: <strong>{{ new_credentials.device_name }}</strong></div>
+  <div class="small">Device ID: <code>{{ new_credentials.device_identifier }}</code></div>
+  <div class="small">Bearer Token: <code>{{ new_credentials.device_token }}</code></div>
+</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="sp-card p-4 h-100">
+      <h5 class="fw-bold sp-navy-text mb-3">Connected Windows Printers</h5>
+      {% for p in printers %}
+      <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+        <div>
+          <div class="fw-semibold">{{ p.name }} {% if p.is_default %}<span class="badge badge-soft-primary">Default</span>{% endif %}</div>
+          <div class="text-muted">Color: {{ p.supports_color|yesno:"Yes,No" }} • Duplex: {{ p.supports_duplex|yesno:"Yes,No" }} • {{ p.status_message }}</div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge {% if p.is_online %}badge-soft-success{% else %}badge-soft-danger{% endif %}">{% if p.is_online %}Online{% else %}Offline{% endif %}</span>
+          {% if not p.is_default %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_default_printer">
+            <input type="hidden" name="printer_id" value="{{ p.id }}">
+            <button class="btn btn-sm btn-sp-outline">Set Default</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="text-muted small">No printers synced yet. Start the Windows Print Agent or Desktop App on your shop computer.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="sp-card p-4 h-100">
+      <h5 class="fw-bold sp-navy-text mb-3">Print Agent Devices</h5>
+      <form method="post" class="d-flex gap-2 mb-3">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="issue_agent">
+        <input type="text" name="device_name" class="form-control form-control-sm" placeholder="PC Name (e.g. Counter PC 1)" required>
+        <button class="btn btn-sp-primary btn-sm text-nowrap">Issue Agent Token</button>
+      </form>
+      {% for a in agents %}
+      <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+        <div>
+          <div class="fw-semibold">{{ a.device_name }} <code>({{ a.device_identifier }})</code></div>
+          <div class="text-muted">Last heartbeat: {{ a.last_heartbeat_at|default:"Never" }} • Active: {{ a.is_active|yesno:"Yes,Revoked" }}</div>
+        </div>
+        <div class="d-flex gap-1">
+          <form method="post" action="{% url 'dashboard:agent_action' agent_id=a.id %}">
+            {% csrf_token %}<input type="hidden" name="action" value="toggle_pause">
+            <button class="btn btn-sm btn-sp-outline">{% if a.is_paused %}Resume{% else %}Pause{% endif %}</button>
+          </form>
+          {% if a.is_active %}
+          <form method="post" action="{% url 'dashboard:agent_action' agent_id=a.id %}">
+            {% csrf_token %}<input type="hidden" name="action" value="revoke">
+            <button class="btn btn-sm btn-outline-danger">Revoke</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="text-muted small">No print agents registered yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="sp-card p-4">
+  <h5 class="fw-bold sp-navy-text mb-3">Print Job Queue &amp; Duplicate-Print Safeguard</h5>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle small mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Order #</th>
+          <th>Document</th>
+          <th>Printer</th>
+          <th>Mode</th>
+          <th>Status</th>
+          <th>Spool ID</th>
+          <th class="text-end">Controls</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for j in jobs %}
+        <tr>
+          <td class="fw-bold">{{ j.order.order_number }}</td>
+          <td>{{ j.order_item.document_name_snapshot }}</td>
+          <td>{{ j.printer.name|default:"Default" }}</td>
+          <td>{{ j.get_trigger_mode_display }}</td>
+          <td>
+            <span class="badge {% if j.status == 'completed' %}badge-soft-success{% elif j.status == 'needs_verification' or j.status == 'failed' %}badge-soft-danger{% else %}badge-soft-primary{% endif %}">
+              {{ j.get_status_display }}
+            </span>
+            {% if j.error_message %}<div class="text-danger mt-1">{{ j.error_message }}</div>{% endif %}
+          </td>
+          <td><code>{{ j.windows_spool_job_id|default:"-" }}</code></td>
+          <td class="text-end">
+            {% if j.status == 'queued' %}
+              <form method="post" action="{% url 'dashboard:print_job_action' job_id=j.id %}" class="d-inline">
+                {% csrf_token %}<input type="hidden" name="action" value="pause">
+                <button class="btn btn-sm btn-sp-outline">Pause</button>
+              </form>
+            {% elif j.status == 'paused' %}
+              <form method="post" action="{% url 'dashboard:print_job_action' job_id=j.id %}" class="d-inline">
+                {% csrf_token %}<input type="hidden" name="action" value="resume">
+                <button class="btn btn-sm btn-sp-primary">Resume</button>
+              </form>
+            {% endif %}
+            {% if j.status in 'needs_verification,spooled' %}
+              <form method="post" action="{% url 'dashboard:print_job_action' job_id=j.id %}" class="d-inline">
+                {% csrf_token %}<input type="hidden" name="action" value="verify_printed">
+                <button class="btn btn-sm btn-success">Printed OK</button>
+              </form>
+              <form method="post" action="{% url 'dashboard:print_job_action' job_id=j.id %}" class="d-inline">
+                {% csrf_token %}<input type="hidden" name="action" value="verify_failed_and_retry">
+                <button class="btn btn-sm btn-warning">Not Printed → Retry</button>
+              </form>
+            {% elif j.status == 'failed' %}
+              <form method="post" action="{% url 'dashboard:print_job_action' job_id=j.id %}" class="d-inline">
+                {% csrf_token %}<input type="hidden" name="action" value="verify_failed_and_retry">
+                <button class="btn btn-sm btn-sp-primary">Retry</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No print jobs in queue yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

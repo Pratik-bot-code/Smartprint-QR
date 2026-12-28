@@ -1,0 +1,17 @@
+[Unit]
+Description=SmartPrint QR Celery Beat Scheduler (Document Retention & Lease Cleanup)
+After=network.target redis-server.service
+
+[Service]
+Type=simple
+User=smartprint
+Group=www-data
+WorkingDirectory=/opt/smartprint_qr
+EnvironmentFile=/opt/smartprint_qr/.env
+Environment="DJANGO_SETTINGS_MODULE=config.settings.prod"
+ExecStart=/opt/smartprint_qr/.venv/bin/celery -A config beat -l INFO
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

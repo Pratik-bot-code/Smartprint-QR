@@ -1,0 +1,71 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Staff & Roles – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-4">Staff Accounts &amp; Permissions</h2>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Add Shop Staff</h5>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_staff">
+        <div class="mb-2"><label class="form-label small fw-semibold">Username</label><input type="text" name="username" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Email</label><input type="email" name="email" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small fw-semibold">Password (min 10 chars)</label><input type="password" name="password" class="form-control form-control-sm" minlength="10" required></div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Role</label>
+          <select name="role" class="form-select form-select-sm">
+            <option value="operator">Print Operator</option>
+            <option value="cashier">Cashier</option>
+            <option value="manager">Manager</option>
+          </select>
+        </div>
+        <div class="small mb-3">
+          <label class="d-block"><input type="checkbox" name="can_manage_orders" checked> Manage Orders</label>
+          <label class="d-block"><input type="checkbox" name="can_confirm_cash" checked> Confirm Cash / Manual UPI</label>
+          <label class="d-block"><input type="checkbox" name="can_manage_printers" checked> Manage Printers &amp; Queue</label>
+          <label class="d-block"><input type="checkbox" name="can_manage_pricing"> Manage Pricing</label>
+          <label class="d-block"><input type="checkbox" name="can_view_reports"> View Sales Reports</label>
+        </div>
+        <button class="btn btn-sp-primary btn-sm">Add Staff Member</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Current Team</h5>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle small mb-0">
+          <thead class="table-light"><tr><th>User</th><th>Role</th><th>Permissions</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {% for m in members %}
+            <tr>
+              <td><strong>{{ m.user.username }}</strong><div class="text-muted">{{ m.user.email }}</div></td>
+              <td>{{ m.get_role_display }}</td>
+              <td>
+                {% if m.can_manage_orders %}<span class="badge bg-light text-dark border">Orders</span>{% endif %}
+                {% if m.can_confirm_cash %}<span class="badge bg-light text-dark border">Cash</span>{% endif %}
+                {% if m.can_manage_pricing %}<span class="badge bg-light text-dark border">Pricing</span>{% endif %}
+                {% if m.can_manage_printers %}<span class="badge bg-light text-dark border">Printers</span>{% endif %}
+              </td>
+              <td><span class="badge {% if m.is_active %}badge-soft-success{% else %}badge-soft-danger{% endif %}">{{ m.is_active|yesno:"Active,Inactive" }}</span></td>
+              <td class="text-end">
+                {% if m.role != 'owner' %}
+                <form method="post">
+                  {% csrf_token %}<input type="hidden" name="action" value="toggle_staff">
+                  <input type="hidden" name="member_id" value="{{ m.id }}">
+                  <button class="btn btn-sm btn-sp-outline">{% if m.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

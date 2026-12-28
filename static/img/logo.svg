@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" fill="none">
+  <defs>
+    <linearGradient id="spGrad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F2744"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#spGrad)"/>
+  <!-- Stylised paper & QR mark -->
+  <rect x="11" y="10" width="26" height="10" rx="2" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="9" y="17" width="30" height="15" rx="3" fill="#FFFFFF"/>
+  <rect x="14" y="23" width="20" height="14" rx="2" fill="#E2E8F0"/>
+  <!-- Mini QR squares on printed sheet -->
+  <rect x="17" y="26" width="4" height="4" rx="0.8" fill="#0F2744"/>
+  <rect x="23" y="26" width="4" height="4" rx="0.8" fill="#2563EB"/>
+  <rect x="28" y="26" width="3" height="3" rx="0.6" fill="#0F2744"/>
+  <rect x="17" y="31" width="3" height="3" rx="0.6" fill="#2563EB"/>
+  <rect x="22" y="31" width="5" height="3" rx="0.6" fill="#0F2744"/>
+  <circle cx="34" cy="21" r="1.8" fill="#2563EB"/>
+  <text x="58" y="24" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="18" font-weight="800" fill="#0F2744">SmartPrint</text>
+  <text x="157" y="24" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="18" font-weight="800" fill="#2563EB">QR</text>
+  <text x="58" y="38" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.2" fill="#64748B">SCAN • CONFIGURE • PRINT</text>
+</svg>

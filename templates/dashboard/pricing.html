@@ -1,0 +1,125 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Pricing & Paper – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-1">Pricing &amp; Paper Configuration</h2>
+<p class="text-muted small mb-4">Configure your shop's exact rates. Orders always store an immutable snapshot of the applied rates.</p>
+
+{% if profile.is_example_rates %}
+<div class="alert alert-warning border-0 rounded-4 shadow-sm mb-4">
+  <i class="bi bi-exclamation-circle me-2"></i>
+  <strong>Example Rates Active:</strong> Review and save your real shop prices below to clear this notice.
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="sp-card p-4 mb-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Taxes, Minimum Order &amp; Discounts</h5>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_profile">
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Minimum Order (₹)</label>
+            <input type="number" step="0.01" name="minimum_order_charge" value="{{ profile.minimum_order_charge }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Tax / GST (%)</label>
+            <input type="number" step="0.01" name="tax_percentage" value="{{ profile.tax_percentage }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Shop Discount (%)</label>
+            <input type="number" step="0.01" name="discount_percentage" value="{{ profile.discount_percentage }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Bulk Threshold (Sheets)</label>
+            <input type="number" name="bulk_discount_threshold_sheets" value="{{ profile.bulk_discount_threshold_sheets }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Bulk Discount (%)</label>
+            <input type="number" step="0.01" name="bulk_discount_percentage" value="{{ profile.bulk_discount_percentage }}" class="form-control form-control-sm">
+          </div>
+        </div>
+        <button class="btn btn-sp-primary btn-sm mt-3">Save Profile</button>
+      </form>
+    </div>
+
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Supported Paper Sizes</h5>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_papers">
+        {% for p in paper_configs %}
+        <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+          <span class="fw-semibold">{{ p.display_name }}</span>
+          <div class="d-flex gap-3">
+            <label><input type="checkbox" name="paper_enabled_{{ p.id }}" {% if p.is_enabled %}checked{% endif %}> Enabled</label>
+            <label><input type="checkbox" name="paper_duplex_{{ p.id }}" {% if p.supports_duplex %}checked{% endif %}> Duplex</label>
+          </div>
+        </div>
+        {% endfor %}
+        <button class="btn btn-sp-primary btn-sm mt-3">Save Paper Options</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="sp-card p-4 mb-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Printing Rate Card (INR)</h5>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_rules">
+        <div class="table-responsive">
+          <table class="table table-sm align-middle small">
+            <thead class="table-light">
+              <tr><th>Format</th><th>Charge Unit</th><th>Single (₹)</th><th>Double (₹)</th><th>Active</th></tr>
+            </thead>
+            <tbody>
+              {% for r in rules %}
+              <tr>
+                <td class="fw-semibold">{{ r.paper_size }} • {{ r.get_paper_type_display }} • {{ r.get_color_mode_display }}</td>
+                <td>
+                  <select name="unit_{{ r.id }}" class="form-select form-select-sm">
+                    <option value="per_side" {% if r.charge_unit == 'per_side' %}selected{% endif %}>Per Side</option>
+                    <option value="per_sheet" {% if r.charge_unit == 'per_sheet' %}selected{% endif %}>Per Sheet</option>
+                  </select>
+                </td>
+                <td><input type="number" step="0.01" name="single_{{ r.id }}" value="{{ r.single_side_price }}" class="form-control form-control-sm" style="width: 85px;"></td>
+                <td><input type="number" step="0.01" name="double_{{ r.id }}" value="{{ r.double_side_price }}" class="form-control form-control-sm" style="width: 85px;"></td>
+                <td><input type="checkbox" name="active_{{ r.id }}" {% if r.is_active %}checked{% endif %}></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <button class="btn btn-sp-primary btn-sm">Save All Rates</button>
+      </form>
+    </div>
+
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-3">Add / Update Finishing Service</h5>
+      <form method="post" class="row g-2 mb-3">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_service">
+        <div class="col-md-4"><input type="text" name="service_name" class="form-control form-control-sm" placeholder="Name (e.g. Spiral Binding)" required></div>
+        <div class="col-md-3"><input type="text" name="service_code" class="form-control form-control-sm" placeholder="Code (spiral_binding)" required></div>
+        <div class="col-md-2"><input type="number" step="0.01" name="service_price" class="form-control form-control-sm" placeholder="₹" required></div>
+        <div class="col-md-3">
+          <select name="service_type" class="form-select form-select-sm">
+            <option value="per_item">Per Item</option>
+            <option value="per_sheet">Per Sheet</option>
+            <option value="per_order">Per Order</option>
+          </select>
+        </div>
+        <div class="col-12"><button class="btn btn-sp-outline btn-sm">Save Service</button></div>
+      </form>
+      <div class="small">
+        {% for s in extra_services %}
+          <span class="badge bg-light text-dark border me-1 mb-1">{{ s.name }}: ₹{{ s.price }} ({{ s.get_pricing_type_display }})</span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

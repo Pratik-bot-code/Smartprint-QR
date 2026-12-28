@@ -1,0 +1,73 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Shop Settings – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-4">Shop Settings &amp; Subscription</h2>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <form method="post" enctype="multipart/form-data" class="sp-card p-4">
+      {% csrf_token %}
+      <h5 class="fw-bold sp-navy-text mb-3">Business Profile</h5>
+      <div class="row g-3 mb-4">
+        <div class="col-md-6"><label class="form-label small fw-semibold">Shop Name</label><input type="text" name="name" value="{{ shop.name }}" class="form-control form-control-sm" required></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">Tagline</label><input type="text" name="tagline" value="{{ shop.tagline }}" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">Address Line 1</label><input type="text" name="address_line1" value="{{ shop.address_line1 }}" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">Address Line 2</label><input type="text" name="address_line2" value="{{ shop.address_line2 }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">City</label><input type="text" name="city" value="{{ shop.city }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">State</label><input type="text" name="state" value="{{ shop.state }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">Pincode</label><input type="text" name="pincode" value="{{ shop.pincode }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">Phone</label><input type="text" name="contact_phone" value="{{ shop.contact_phone }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">Email</label><input type="email" name="contact_email" value="{{ shop.contact_email }}" class="form-control form-control-sm"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">GSTIN (Optional)</label><input type="text" name="gst_number" value="{{ shop.gst_number }}" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">Shop Logo</label><input type="file" name="logo" class="form-control form-control-sm" accept="image/*"></div>
+        <div class="col-md-6 d-flex align-items-end">
+          <label class="form-check-label small fw-semibold">
+            <input type="checkbox" name="is_accepting_orders" class="form-check-input me-1" {% if shop.is_accepting_orders %}checked{% endif %}> Accepting New Customer Orders
+          </label>
+        </div>
+      </div>
+
+      <h5 class="fw-bold sp-navy-text mb-3">Payments &amp; Printing Rules</h5>
+      <div class="row g-3 mb-4 small">
+        <div class="col-md-4"><label><input type="checkbox" name="allow_upi_gateway" {% if shop_settings.allow_upi_gateway %}checked{% endif %}> Enable UPI Gateway</label></div>
+        <div class="col-md-4"><label><input type="checkbox" name="allow_static_upi_qr" {% if shop_settings.allow_static_upi_qr %}checked{% endif %}> Enable Static Shop UPI QR</label></div>
+        <div class="col-md-4"><label><input type="checkbox" name="allow_cash_payment" {% if shop_settings.allow_cash_payment %}checked{% endif %}> Enable Cash at Counter</label></div>
+        <div class="col-md-6"><label class="form-label fw-semibold">Static Shop UPI ID</label><input type="text" name="static_upi_id" value="{{ shop_settings.static_upi_id }}" class="form-control form-control-sm" placeholder="shop@upi"></div>
+        <div class="col-md-6"><label class="form-label fw-semibold">UPI Payee Name</label><input type="text" name="static_upi_payee_name" value="{{ shop_settings.static_upi_payee_name }}" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label class="form-label fw-semibold">Static UPI QR Image (Optional)</label><input type="file" name="static_upi_qr_image" class="form-control form-control-sm" accept="image/*"></div>
+        <div class="col-md-6 d-flex align-items-end">
+          <label class="fw-semibold text-primary">
+            <input type="checkbox" name="auto_print_on_paid_upi" {% if shop_settings.auto_print_on_paid_upi %}checked{% endif %}>
+            Auto-queue verified paid UPI orders for auto-printing
+          </label>
+        </div>
+      </div>
+
+      <h5 class="fw-bold sp-navy-text mb-3">Privacy Retention &amp; Notifications</h5>
+      <div class="row g-3 mb-4 small">
+        <div class="col-md-6"><label class="form-label fw-semibold">Auto-Delete Documents After (Hours)</label><input type="number" name="document_retention_hours" value="{{ shop_settings.document_retention_hours }}" min="1" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label class="form-label fw-semibold">Max Upload Size (MB)</label><input type="number" name="max_upload_file_size_mb" value="{{ shop_settings.max_upload_file_size_mb }}" min="1" max="100" class="form-control form-control-sm"></div>
+        <div class="col-md-6"><label><input type="checkbox" name="notify_customer_email" {% if shop_settings.notify_customer_email %}checked{% endif %}> Send Email Updates</label></div>
+        <div class="col-md-6"><label><input type="checkbox" name="notify_customer_whatsapp" {% if shop_settings.notify_customer_whatsapp %}checked{% endif %}> Send WhatsApp Updates (if API configured)</label></div>
+      </div>
+
+      <button class="btn btn-sp-primary">Save Settings</button>
+    </form>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="sp-card p-4">
+      <h5 class="fw-bold sp-navy-text mb-2">SaaS Subscription Status</h5>
+      {% if subscription %}
+      <div class="small">
+        <div>Plan: <strong>{{ subscription.plan.name }}</strong></div>
+        <div>Status: <span class="badge badge-soft-primary">{{ subscription.get_status_display }}</span></div>
+        <div class="mt-2">Orders Used: <strong>{{ subscription.orders_used_this_period }}</strong> / {{ subscription.plan.max_monthly_orders }}</div>
+        <div class="text-muted mt-2">{{ subscription.billing_note }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

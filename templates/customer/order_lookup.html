@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Track Order – SmartPrint QR{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+  <div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+      <div class="sp-card p-4 p-md-5">
+        <h3 class="fw-bold sp-navy-text mb-1">Track Your Print Order</h3>
+        <p class="text-muted small mb-4">Enter your order number and the last 6+ digits of your phone number (or tracking token).</p>
+        {% if error %}
+          <div class="alert alert-danger border-0 rounded-3 small">{{ error }}</div>
+        {% endif %}
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Order Number</label>
+            <input type="text" name="order_number" class="form-control rounded-3" placeholder="SP-20261228-XXXXXX" required>
+          </div>
+          <div class="mb-4">
+            <label class="form-label small fw-semibold">Phone Number or Tracking Token</label>
+            <input type="text" name="verifier" class="form-control rounded-3" required>
+          </div>
+          <button type="submit" class="btn btn-sp-primary w-100">Find Order</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
