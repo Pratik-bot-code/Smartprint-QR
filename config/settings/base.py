@@ -4,6 +4,7 @@ Base Django 5.2 settings for SmartPrint QR.
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 import dj_database_url
@@ -30,13 +31,25 @@ SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
     "dev-only-insecure-change-me-smartprint-qr-secret-key-2026-xyz",
 )
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
 CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     "http://127.0.0.1:8000,http://localhost:8000",
 )
-SITE_BASE_URL = os.getenv("SITE_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+if IS_VERCEL:
+    if ".vercel.app" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".vercel.app")
+    vercel_url = os.getenv("VERCEL_URL", "").strip()
+    if vercel_url and vercel_url not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(vercel_url)
+    if "https://*.vercel.app" not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")
+SITE_BASE_URL = os.getenv(
+    "SITE_BASE_URL",
+    f"https://{os.getenv('VERCEL_URL')}" if (IS_VERCEL and os.getenv("VERCEL_URL")) else "http://127.0.0.1:8000",
+).rstrip("/")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -144,17 +157,25 @@ STORAGES = {
 }
 
 # Public media is strictly for non-sensitive shop logos and public shop QR posters
+_TEMP_ROOT = Path(tempfile.gettempdir())
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = (_TEMP_ROOT / "smartprint_media") if IS_VERCEL else (BASE_DIR / "media")
 
 # Private media is NEVER served directly by Nginx/Django static URLs
-_private_media_raw = os.getenv("PRIVATE_MEDIA_ROOT", "private_media")
+_private_media_raw = os.getenv(
+    "PRIVATE_MEDIA_ROOT",
+    str(_TEMP_ROOT / "smartprint_private_media") if IS_VERCEL else "private_media",
+)
 PRIVATE_MEDIA_ROOT = (
     Path(_private_media_raw)
     if Path(_private_media_raw).is_absolute()
     else BASE_DIR / _private_media_raw
 )
-PRIVATE_MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+try:
+    PRIVATE_MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+except OSError:
+    PRIVATE_MEDIA_ROOT = _TEMP_ROOT / "smartprint_private_media"
+    PRIVATE_MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 MAX_UPLOAD_FILE_SIZE_MB = int(os.getenv("MAX_UPLOAD_FILE_SIZE_MB", "25"))
 MAX_UPLOAD_FILE_SIZE_BYTES = MAX_UPLOAD_FILE_SIZE_MB * 1024 * 1024
@@ -243,9 +264,28 @@ WHATSAPP_API_ENABLED = env_bool("WHATSAPP_API_ENABLED", False)
 WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
 WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
 
-# Logging
-LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
+# Logging (use temp dir or console-only on read-only serverless environments like Vercel)
+LOG_DIR = (_TEMP_ROOT / "smartprint_logs") if IS_VERCEL else (BASE_DIR / "logs")
+_log_handlers = ["console"]
+_handlers_cfg = {
+    "console": {
+        "class": "logging.StreamHandler",
+        "formatter": "verbose",
+    },
+}
+try:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _handlers_cfg["file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "filename": str(LOG_DIR / "smartprint.log"),
+        "maxBytes": 5 * 1024 * 1024,
+        "backupCount": 5,
+        "formatter": "verbose",
+    }
+    _log_handlers.append("file")
+except OSError:
+    pass
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -255,21 +295,9 @@ LOGGING = {
             "style": "{",
         },
     },
-    "handlers": {
-        "console": {
-            "class": "logging.StreamHandler",
-            "formatter": "verbose",
-        },
-        "file": {
-            "class": "logging.handlers.RotatingFileHandler",
-            "filename": str(LOG_DIR / "smartprint.log"),
-            "maxBytes": 5 * 1024 * 1024,
-            "backupCount": 5,
-            "formatter": "verbose",
-        },
-    },
+    "handlers": _handlers_cfg,
     "root": {
-        "handlers": ["console", "file"],
+        "handlers": _log_handlers,
         "level": "INFO",
     },
 }

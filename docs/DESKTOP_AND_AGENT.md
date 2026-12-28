@@ -2,6 +2,11 @@
 
 ## 1. Running from Source (Python 3.12 `.venv`)
 
+Install the Windows Desktop & Print Agent dependencies into `.venv`:
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+```
+
 ### Launch SmartPrint QR Desktop (GUI)
 ```powershell
 .\.venv\Scripts\python.exe -m desktop_app.main

@@ -66,3 +66,10 @@ sudo chmod +x /opt/smartprint_qr/deploy/scripts/backup_postgres.sh
 # Add daily cron at 02:30 AM:
 # 30 2 * * * /opt/smartprint_qr/deploy/scripts/backup_postgres.sh >> /var/log/smartprint_backup.log 2>&1
 ```
+
+## 7. Vercel Serverless Deployment Notes (Optional Cloud Preview)
+
+- `requirements.txt` contains **only** web backend dependencies (`PySide6`, `PyInstaller`, `pywin32`, `pytest`, and PyMuPDF 2.x ML packages are excluded via `requirements-desktop.txt` and `.vercelignore`) so the serverless function stays well under Vercel's size limit.
+- In Vercel Project Settings → Environment Variables, set `DJANGO_SECRET_KEY`, `DATABASE_URL` (external PostgreSQL such as Neon/Supabase/RDS), `SITE_BASE_URL`, `CELERY_TASK_ALWAYS_EAGER=True`, and your Razorpay keys.
+- Note that Vercel Serverless uses ephemeral `/tmp` storage and has no background Celery worker; for full persistent private document storage, scheduled auto-deletion, and Celery workers, deploy on a Linux VPS using steps 1–6 above.
+

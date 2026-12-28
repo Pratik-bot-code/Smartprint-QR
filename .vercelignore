@@ -1,0 +1,25 @@
+# Exclude desktop app, print agent, local venv, media, and tests from Vercel Serverless bundle
+.venv/
+.git/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+desktop_app/
+print_agent/
+tests/
+deploy/
+docs/
+build/
+dist/
+*.spec
+db.sqlite3
+private_media/
+media/
+logs/
+*.log
+.env
+*.local.env
+requirements-desktop.txt
+requirements-dev.txt
