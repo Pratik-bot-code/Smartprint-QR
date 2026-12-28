@@ -1,9 +1,24 @@
 from __future__ import annotations
 
+import re
 import uuid
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+
+
+def normalize_phone(raw_phone: str) -> str:
+    """Normalize phone numbers to digits (keeping leading +91 or 10-digit canonical form)."""
+    digits = re.sub(r"\D+", "", raw_phone or "")
+    if not digits:
+        return ""
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    if len(digits) == 11 and digits.startswith("0"):
+        return f"+91{digits[1:]}"
+    if len(digits) == 10:
+        return f"+91{digits}"
+    return f"+{digits}"
 
 
 class TimeStampedUUIDModel(models.Model):
@@ -29,6 +44,7 @@ class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(unique=True)
     phone = models.CharField(max_length=20, blank=True, default="")
+    normalized_phone = models.CharField(max_length=20, blank=True, default="", db_index=True)
     role = models.CharField(max_length=24, choices=Role.choices, default=Role.SHOP_OWNER)
     is_email_verified = models.BooleanField(default=False)
 
@@ -36,6 +52,15 @@ class User(AbstractUser):
 
     class Meta:
         ordering = ["-date_joined"]
+        indexes = [
+            models.Index(fields=["role", "is_active"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
+        self.normalized_phone = normalize_phone(self.phone)
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.username} ({self.get_role_display()})"

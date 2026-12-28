@@ -44,3 +44,28 @@ def test_real_windows_printer_discovery_and_microsoft_print_to_pdf(tmp_path, mak
     assert outcome.state in {"completed", "spooled"}
     assert out_pdf.exists()
     assert out_pdf.stat().st_size > 1000
+
+
+def test_desktop_main_window_nonblocking_sync_and_clean_close(monkeypatch, tmp_path):
+    import os
+    monkeypatch.setenv("SMARTPRINT_APPDATA_DIR", str(tmp_path))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from desktop_app.api_client import SmartPrintDesktopClient
+    from desktop_app.main import _install_sigint_handler
+    from desktop_app.storage import DesktopConfig
+    from desktop_app.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    timer = _install_sigint_handler(app)
+    assert timer.isActive()
+
+    cfg = DesktopConfig(server_url="http://127.0.0.1:8000", device_token="")
+    client = SmartPrintDesktopClient(cfg)
+    win = MainWindow(cfg, client, offline_mode=True)
+    win._on_timer_tick()  # Should return immediately without blocking or raising
+    assert win.poll_timer.isActive()
+    win.close()
+    assert win._closing is True
+    assert not win.poll_timer.isActive()
+    timer.stop()

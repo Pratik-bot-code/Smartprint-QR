@@ -7,7 +7,7 @@ import io
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Max, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -21,6 +21,7 @@ from apps.core.models import AuditLog
 from apps.documents.views import build_signed_doc_url
 from apps.orders.models import Order, PrintConfiguration
 from apps.orders.services import transition_order_status
+from apps.payments.models import Payment
 from apps.payments.services import (
     PaymentVerificationError,
     staff_confirm_offline_payment,
@@ -39,7 +40,16 @@ def dashboard_overview_view(request):
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     orders_qs = Order.objects.filter(shop=shop)
-    counts = orders_qs.aggregate(
+    paid_filter = Q(payment_status=Order.PaymentStatus.PAID)
+    upi_filter = paid_filter & Q(
+        payment_method__in=[Order.PaymentMethod.UPI_GATEWAY, Order.PaymentMethod.STATIC_UPI_QR]
+    )
+    cash_filter = paid_filter & Q(payment_method=Order.PaymentMethod.CASH)
+    unpaid_active_filter = Q(
+        payment_status__in=[Order.PaymentStatus.UNPAID, Order.PaymentStatus.PENDING_VERIFICATION]
+    ) & ~Q(status__in=[Order.Status.CANCELLED, Order.Status.REJECTED])
+
+    metrics = orders_qs.aggregate(
         total=Count("id"),
         pending=Count("id", filter=Q(status=Order.Status.PENDING)),
         accepted=Count("id", filter=Q(status=Order.Status.ACCEPTED)),
@@ -47,16 +57,23 @@ def dashboard_overview_view(request):
         ready=Count("id", filter=Q(status=Order.Status.READY)),
         completed=Count("id", filter=Q(status=Order.Status.COMPLETED)),
         cancelled=Count("id", filter=Q(status__in=[Order.Status.CANCELLED, Order.Status.REJECTED])),
+        daily_revenue=Sum("grand_total", filter=paid_filter & Q(created_at__gte=today_start)),
+        monthly_revenue=Sum("grand_total", filter=paid_filter & Q(created_at__gte=month_start)),
+        upi_paid=Sum("grand_total", filter=upi_filter),
+        cash_paid=Sum("grand_total", filter=cash_filter),
+        unpaid_count=Count("id", filter=unpaid_active_filter),
     )
 
-    paid_filter = Q(payment_status=Order.PaymentStatus.PAID)
-    daily_revenue = orders_qs.filter(paid_filter, created_at__gte=today_start).aggregate(s=Sum("grand_total"))["s"] or Decimal("0.00")
-    monthly_revenue = orders_qs.filter(paid_filter, created_at__gte=month_start).aggregate(s=Sum("grand_total"))["s"] or Decimal("0.00")
-
+    counts = {
+        k: metrics[k]
+        for k in ("total", "pending", "accepted", "processing", "ready", "completed", "cancelled")
+    }
+    daily_revenue = metrics["daily_revenue"] or Decimal("0.00")
+    monthly_revenue = metrics["monthly_revenue"] or Decimal("0.00")
     payment_summary = {
-        "upi_paid": orders_qs.filter(paid_filter, payment_method__in=[Order.PaymentMethod.UPI_GATEWAY, Order.PaymentMethod.STATIC_UPI_QR]).aggregate(s=Sum("grand_total"))["s"] or Decimal("0.00"),
-        "cash_paid": orders_qs.filter(paid_filter, payment_method=Order.PaymentMethod.CASH).aggregate(s=Sum("grand_total"))["s"] or Decimal("0.00"),
-        "unpaid_count": orders_qs.filter(payment_status__in=[Order.PaymentStatus.UNPAID, Order.PaymentStatus.PENDING_VERIFICATION]).exclude(status__in=[Order.Status.CANCELLED, Order.Status.REJECTED]).count(),
+        "upi_paid": metrics["upi_paid"] or Decimal("0.00"),
+        "cash_paid": metrics["cash_paid"] or Decimal("0.00"),
+        "unpaid_count": metrics["unpaid_count"],
     }
 
     popular_configs = list(
@@ -145,7 +162,7 @@ def order_detail_view(request, order_id):
     shop, membership = get_active_shop_and_membership(request, "can_manage_orders")
     order = get_object_or_404(
         Order.objects.select_related("payment", "accepted_by").prefetch_related(
-            "items__document", "items__config", "status_history", "print_jobs__printer", "payment__transactions"
+            "items__document", "items__config", "status_history__changed_by", "print_jobs__printer", "payment__transactions"
         ),
         id=order_id,
         shop=shop,
@@ -373,3 +390,77 @@ def audit_logs_view(request):
     paginator = Paginator(logs_qs, 40)
     page_obj = paginator.get_page(request.GET.get("page"))
     return render(request, "dashboard/audit_logs.html", {"shop": shop, "page_obj": page_obj})
+
+
+@shop_staff_required("can_manage_orders")
+def customers_list_view(request):
+    """Per-shop customer directory aggregated from customer print orders."""
+    shop, _ = get_active_shop_and_membership(request, "can_manage_orders")
+    q = (request.GET.get("q") or "").strip()
+    qs = Order.objects.filter(shop=shop)
+    if q:
+        qs = qs.filter(
+            Q(customer_name__icontains=q)
+            | Q(customer_phone__icontains=q)
+            | Q(customer_email__icontains=q)
+        )
+
+    customers_qs = (
+        qs.values("customer_name", "customer_phone", "customer_email")
+        .annotate(
+            orders_count=Count("id"),
+            total_sheets=Sum("total_physical_sheets"),
+            total_spent=Sum("grand_total", filter=Q(payment_status=Order.PaymentStatus.PAID)),
+            last_order_at=Max("created_at"),
+        )
+        .order_by("-last_order_at")
+    )
+    paginator = Paginator(customers_qs, 25)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(
+        request,
+        "dashboard/customers.html",
+        {"shop": shop, "page_obj": page_obj, "q": q},
+    )
+
+
+@shop_staff_required("can_view_reports")
+def payments_history_view(request):
+    """Per-shop payment history and transaction ledger."""
+    shop, _ = get_active_shop_and_membership(request, "can_view_reports")
+    qs = (
+        Payment.objects.filter(shop=shop)
+        .select_related("order", "confirmed_by")
+        .prefetch_related("transactions")
+        .order_by("-created_at")
+    )
+    q = (request.GET.get("q") or "").strip()
+    method_filter = request.GET.get("method") or ""
+    status_filter = request.GET.get("status") or ""
+    if q:
+        qs = qs.filter(
+            Q(order__order_number__icontains=q)
+            | Q(order__customer_name__icontains=q)
+            | Q(gateway_payment_id__icontains=q)
+            | Q(manual_upi_reference__icontains=q)
+        )
+    if method_filter:
+        qs = qs.filter(method=method_filter)
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+
+    paginator = Paginator(qs, 25)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(
+        request,
+        "dashboard/payments.html",
+        {
+            "shop": shop,
+            "page_obj": page_obj,
+            "q": q,
+            "method_filter": method_filter,
+            "status_filter": status_filter,
+            "method_choices": Payment.Method.choices,
+            "status_choices": Payment.Status.choices,
+        },
+    )

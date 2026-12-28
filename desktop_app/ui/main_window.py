@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import tempfile
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -38,6 +38,37 @@ from print_agent.config import AgentConfig, get_app_data_dir, setup_agent_loggin
 from print_agent.windows_print import discover_windows_printers, print_file_to_windows_printer
 
 logger = setup_agent_logging("smartprint_desktop")
+
+
+class CloudSyncWorker(QObject):
+    """Run printer discovery, heartbeat, order fetch, and auto-print off the GUI thread."""
+
+    synced = Signal(dict, bool)
+    failed = Signal(str, bool)
+
+    def __init__(self, config: DesktopConfig, client: SmartPrintDesktopClient, silent: bool = True):
+        super().__init__()
+        self.config = config
+        self.client = client
+        self.silent = silent
+
+    def run(self) -> None:
+        try:
+            printers = discover_windows_printers()
+            self.client.send_heartbeat(printers)
+            feed = self.client.fetch_orders()
+
+            if self.config.auto_print_enabled and not feed.get("is_paused"):
+                agent_cfg = AgentConfig(
+                    server_url=self.config.server_url,
+                    device_identifier=self.config.device_identifier,
+                    device_token=self.config.device_token,
+                )
+                PrintAgentRunner(agent_cfg).poll_and_process_once()
+
+            self.synced.emit(feed, self.silent)
+        except Exception as exc:
+            self.failed.emit(str(exc), self.silent)
 
 
 class LoginDialog(QDialog):
@@ -102,6 +133,9 @@ class MainWindow(QMainWindow):
         self.offline_store = OfflineJobStore()
         self.orders_cache: list[dict] = []
         self.selected_order: dict | None = None
+        self._sync_thread: QThread | None = None
+        self._sync_worker: CloudSyncWorker | None = None
+        self._closing = False
 
         self.setWindowTitle("SmartPrint QR Desktop")
         self.resize(1180, 740)
@@ -325,32 +359,66 @@ class MainWindow(QMainWindow):
         self.config.save()
 
     def _on_timer_tick(self):
+        if self._closing:
+            return
         if not self.offline_mode and self.config.device_token:
             self.sync_cloud(silent=True)
 
     def sync_cloud(self, silent: bool = False):
-        if not self.config.device_token:
+        if self._closing or not self.config.device_token:
             return
-        try:
-            printers = discover_windows_printers()
-            self.client.send_heartbeat(printers)
-            feed = self.client.fetch_orders()
-            self.offline_mode = False
-            self.orders_cache = feed.get("orders", [])
-            self._populate_orders_table()
-            self.lbl_status.setText(f"Online • Shop: {feed['shop']['name']} • {len(self.orders_cache)} orders")
+        if self._sync_thread is not None and self._sync_thread.isRunning():
+            return
 
-            if self.config.auto_print_enabled:
-                agent_cfg = AgentConfig(
-                    server_url=self.config.server_url,
-                    device_identifier=self.config.device_identifier,
-                    device_token=self.config.device_token,
-                )
-                PrintAgentRunner(agent_cfg).poll_and_process_once()
-        except SmartPrintAPIError as exc:
-            self.lbl_status.setText(f"Offline / Reconnecting ({exc})")
-            if not silent:
-                QMessageBox.warning(self, "Cloud Sync Unavailable", f"{exc}\n\nYou can continue using Offline Local Printing.")
+        thread = QThread(self)
+        worker = CloudSyncWorker(self.config, self.client, silent=silent)
+        worker.moveToThread(thread)
+
+        thread.started.connect(worker.run)
+        worker.synced.connect(self._on_cloud_synced)
+        worker.failed.connect(self._on_cloud_sync_failed)
+        worker.synced.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._clear_sync_thread)
+
+        self._sync_thread = thread
+        self._sync_worker = worker
+        thread.start()
+
+    def _clear_sync_thread(self):
+        if self._sync_thread is not None:
+            self._sync_thread.deleteLater()
+        self._sync_thread = None
+        self._sync_worker = None
+
+    def _on_cloud_synced(self, feed: dict, silent: bool):
+        if self._closing:
+            return
+        self.offline_mode = False
+        self.orders_cache = feed.get("orders", [])
+        self._populate_orders_table()
+        self.lbl_status.setText(f"Online • Shop: {feed['shop']['name']} • {len(self.orders_cache)} orders")
+
+    def _on_cloud_sync_failed(self, error_msg: str, silent: bool):
+        if self._closing:
+            return
+        self.lbl_status.setText(f"Offline / Reconnecting ({error_msg})")
+        if not silent:
+            QMessageBox.warning(
+                self,
+                "Cloud Sync Unavailable",
+                f"{error_msg}\n\nYou can continue using Offline Local Printing.",
+            )
+
+    def closeEvent(self, event):
+        self._closing = True
+        if self.poll_timer.isActive():
+            self.poll_timer.stop()
+        if self._sync_thread is not None and self._sync_thread.isRunning():
+            self._sync_thread.quit()
+            self._sync_thread.wait(2500)
+        super().closeEvent(event)
 
     def _populate_orders_table(self):
         self.orders_table.setRowCount(len(self.orders_cache))

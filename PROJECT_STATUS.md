@@ -20,5 +20,5 @@
 | 8 | Notifications (In-App, Email, WhatsApp Business API Adapter) | Complete | Configurable per-shop templates without exposing private files |
 | 9 | Windows Print Agent (`win32print` + PyMuPDF GDI + Token Rotation) | Complete | Tested with real Windows printer discovery & `Microsoft Print to PDF` |
 | 10 | Windows Desktop Application (`SmartPrint QR Desktop` - PySide6) | Complete | Cloud sync + isolated Offline Local Print SQLite mode + PyInstaller spec |
-| 11 | Automated Tests, Real-Document & Printer Verification, Security Audit | Complete | 19/19 tests passing; security audit documented |
-| 12 | Production Deployment Configs & Complete Documentation | Complete | Nginx, Gunicorn, systemd, Celery, PostgreSQL backup, README & guides |
+| 11 | Automated Tests, Real-Document & Printer Verification, Security Audit | Complete | 25/25 tests passing; security audit documented |
+| 12 | Production Deployment Configs, Auth/Session Hardening & Documentation | Complete | DB sessions, normalized phone uniqueness, QR auth downloads, Vercel + VPS configs |

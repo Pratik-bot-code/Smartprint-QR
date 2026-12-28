@@ -110,6 +110,7 @@ class PrintJob(TimeStampedUUIDModel):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["shop", "status", "created_at"]),
+            models.Index(fields=["order", "status"]),
         ]
 
     @property

@@ -8,20 +8,14 @@
 <div class="row g-4">
   <div class="col-md-5">
     <div class="sp-card p-4 text-center">
-      {% if qr_code.qr_image %}
-        <img src="{{ qr_code.qr_image.url }}" alt="Shop QR" class="img-fluid rounded-3 border p-2 bg-white mb-3" style="max-width: 260px;">
-      {% endif %}
+      <img src="{% url 'dashboard:qr_preview_png' %}" alt="Shop QR" class="img-fluid rounded-3 border p-2 bg-white mb-3" style="max-width: 260px;">
       <div class="d-grid gap-2">
-        {% if qr_code.qr_image %}
-          <a href="{{ qr_code.qr_image.url }}" download="smartprint_qr_{{ shop.slug }}.png" class="btn btn-sp-primary btn-sm">
-            <i class="bi bi-download me-1"></i>Download QR Image (PNG)
-          </a>
-        {% endif %}
-        {% if qr_code.poster_pdf %}
-          <a href="{{ qr_code.poster_pdf.url }}" download="smartprint_poster_{{ shop.slug }}.pdf" class="btn btn-sp-outline btn-sm">
-            <i class="bi bi-file-earmark-pdf me-1"></i>Download Printable Counter Poster (A4 PDF)
-          </a>
-        {% endif %}
+        <a href="{% url 'dashboard:qr_download_png' %}" class="btn btn-sp-primary btn-sm">
+          <i class="bi bi-download me-1"></i>Download QR Image (PNG)
+        </a>
+        <a href="{% url 'dashboard:qr_download_pdf' %}" class="btn btn-sp-outline btn-sm">
+          <i class="bi bi-file-earmark-pdf me-1"></i>Download Printable Counter Poster (A4 PDF)
+        </a>
       </div>
     </div>
   </div>

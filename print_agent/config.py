@@ -24,8 +24,11 @@ def get_app_data_dir() -> Path:
     for d in candidates:
         try:
             d.mkdir(parents=True, exist_ok=True)
+            probe = d / ".write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
             return d
-        except PermissionError:
+        except OSError:
             continue
     return Path.cwd()
 

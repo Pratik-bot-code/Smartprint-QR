@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import F
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from apps.core.audit import record_audit
-from apps.core.models import User
+from apps.core.models import normalize_phone
 from apps.shops.models import Shop, ShopQRCode, ShopStaff
 from apps.shops.permissions import get_active_shop_and_membership, shop_staff_required
 from apps.shops.services import ensure_shop_defaults, generate_shop_qr_assets
+
+User = get_user_model()
 
 
 def qr_entry_view(request, public_token: str):
@@ -62,9 +68,48 @@ def register_additional_shop_view(request):
 def qr_management_view(request):
     shop, _ = get_active_shop_and_membership(request)
     qr_code = getattr(shop, "qr_code", None)
-    if qr_code is None:
+    if qr_code is None or not qr_code.qr_image:
         qr_code = generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
     return render(request, "dashboard/qr_code.html", {"shop": shop, "qr_code": qr_code})
+
+
+def _serve_qr_file(request, *, kind: str, download: bool) -> HttpResponse:
+    shop, _ = get_active_shop_and_membership(request)
+    qr_code = getattr(shop, "qr_code", None)
+    field = qr_code.qr_image if (qr_code and kind == "png") else (qr_code.poster_pdf if qr_code else None)
+    if qr_code is None or not field or not field.storage.exists(field.name):
+        qr_code = generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
+        field = qr_code.qr_image if kind == "png" else qr_code.poster_pdf
+
+    with field.open("rb") as f:
+        data = f.read()
+
+    if kind == "png":
+        resp = HttpResponse(data, content_type="image/png")
+        filename = f"smartprint_qr_{shop.slug}.png"
+    else:
+        resp = HttpResponse(data, content_type="application/pdf")
+        filename = f"smartprint_poster_{shop.slug}.pdf"
+
+    disposition = "attachment" if download else "inline"
+    resp["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+    resp["Cache-Control"] = "private, no-cache"
+    return resp
+
+
+@shop_staff_required()
+def qr_preview_png_view(request):
+    return _serve_qr_file(request, kind="png", download=False)
+
+
+@shop_staff_required()
+def qr_download_png_view(request):
+    return _serve_qr_file(request, kind="png", download=True)
+
+
+@shop_staff_required()
+def qr_download_pdf_view(request):
+    return _serve_qr_file(request, kind="pdf", download=True)
 
 
 @shop_staff_required()
@@ -85,39 +130,51 @@ def staff_management_view(request):
         if action == "add_staff":
             username = (request.POST.get("username") or "").strip()
             email = (request.POST.get("email") or "").strip().lower()
+            phone = (request.POST.get("phone") or "").strip()
+            norm_phone = normalize_phone(phone)
             password = request.POST.get("password") or ""
             role = request.POST.get("role") or ShopStaff.StaffRole.OPERATOR
-            if not username or not email or len(password) < 10:
-                messages.error(request, "Username, valid email, and password (10+ chars) are required.")
-            elif User.objects.filter(username__iexact=username).exists() or User.objects.filter(email__iexact=email).exists():
-                messages.error(request, "User with that username or email already exists.")
+            if not username or len(username) < 3 or not email or len(password) < 10:
+                messages.error(request, "Username (3+ chars), valid email, and password (10+ chars) are required.")
             else:
-                new_user = User.objects.create_user(
-                    username=username,
-                    email=email,
-                    password=password,
-                    role=User.Role.SHOP_STAFF,
-                )
-                ShopStaff.objects.create(
-                    shop=shop,
-                    user=new_user,
-                    role=role,
-                    can_manage_orders=bool(request.POST.get("can_manage_orders")),
-                    can_confirm_cash=bool(request.POST.get("can_confirm_cash")),
-                    can_manage_pricing=bool(request.POST.get("can_manage_pricing")),
-                    can_manage_printers=bool(request.POST.get("can_manage_printers")),
-                    can_view_reports=bool(request.POST.get("can_view_reports")),
-                )
-                record_audit(
-                    action="staff.added",
-                    shop=shop,
-                    actor=request.user,
-                    target_type="User",
-                    target_id=new_user.id,
-                    request=request,
-                    metadata={"username": username, "role": role},
-                )
-                messages.success(request, f"Added staff member '{username}'.")
+                try:
+                    User.username_validator(username)
+                except ValidationError:
+                    messages.error(request, "Username may only contain letters, numbers, and @/./+/-/_ (no spaces).")
+                    return redirect("dashboard:staff")
+                if User.objects.filter(username__iexact=username).exists() or User.objects.filter(email__iexact=email).exists():
+                    messages.error(request, "User with that username or email already exists.")
+                elif norm_phone and User.objects.filter(normalized_phone=norm_phone).exists():
+                    messages.error(request, "User with that mobile number already exists.")
+                else:
+                    with transaction.atomic():
+                        new_user = User.objects.create_user(
+                            username=username,
+                            email=email,
+                            phone=phone,
+                            password=password,
+                            role=User.Role.SHOP_STAFF,
+                        )
+                        ShopStaff.objects.create(
+                            shop=shop,
+                            user=new_user,
+                            role=role,
+                            can_manage_orders=bool(request.POST.get("can_manage_orders")),
+                            can_confirm_cash=bool(request.POST.get("can_confirm_cash")),
+                            can_manage_pricing=bool(request.POST.get("can_manage_pricing")),
+                            can_manage_printers=bool(request.POST.get("can_manage_printers")),
+                            can_view_reports=bool(request.POST.get("can_view_reports")),
+                        )
+                        record_audit(
+                            action="staff.added",
+                            shop=shop,
+                            actor=request.user,
+                            target_type="User",
+                            target_id=new_user.id,
+                            request=request,
+                            metadata={"username": username, "role": role},
+                        )
+                    messages.success(request, f"Added staff member '{username}'.")
         elif action == "toggle_staff":
             member_id = request.POST.get("member_id")
             member = get_object_or_404(ShopStaff, id=member_id, shop=shop)

@@ -98,6 +98,8 @@ class Order(TimeStampedUUIDModel):
         indexes = [
             models.Index(fields=["shop", "status", "created_at"]),
             models.Index(fields=["shop", "payment_status", "created_at"]),
+            models.Index(fields=["shop", "customer_phone"]),
+            models.Index(fields=["shop", "customer_email"]),
         ]
 
     def save(self, *args, **kwargs):

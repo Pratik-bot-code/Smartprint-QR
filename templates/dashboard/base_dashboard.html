@@ -25,30 +25,51 @@
         <a class="nav-link {% if request.resolver_match.url_name == 'overview' %}active{% endif %}" href="{% url 'dashboard:overview' %}">
           <i class="bi bi-grid-1x2"></i> Overview
         </a>
+        {% if shop_membership.can_manage_orders %}
         <a class="nav-link {% if 'order' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'dashboard:orders' %}">
           <i class="bi bi-receipt"></i> Orders
         </a>
+        <a class="nav-link {% if request.resolver_match.url_name == 'customers' %}active{% endif %}" href="{% url 'dashboard:customers' %}">
+          <i class="bi bi-person-lines-fill"></i> Customers
+        </a>
+        {% endif %}
+        {% if shop_membership.can_manage_printers %}
         <a class="nav-link {% if request.resolver_match.url_name == 'printers' %}active{% endif %}" href="{% url 'dashboard:printers' %}">
           <i class="bi bi-printer"></i> Printers &amp; Agent
         </a>
+        {% endif %}
+        {% if shop_membership.can_manage_pricing %}
         <a class="nav-link {% if request.resolver_match.url_name == 'pricing' %}active{% endif %}" href="{% url 'dashboard:pricing' %}">
           <i class="bi bi-tags"></i> Pricing &amp; Paper
         </a>
+        {% endif %}
         <a class="nav-link {% if 'qr' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'dashboard:qr_code' %}">
           <i class="bi bi-qr-code"></i> Shop QR Code
+        </a>
+        {% if shop_membership.can_view_reports %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'payments' %}active{% endif %}" href="{% url 'dashboard:payments' %}">
+          <i class="bi bi-wallet2"></i> Payments
         </a>
         <a class="nav-link {% if request.resolver_match.url_name == 'reports' %}active{% endif %}" href="{% url 'dashboard:reports' %}">
           <i class="bi bi-bar-chart-line"></i> Sales Reports
         </a>
+        {% endif %}
+        {% if shop_membership.can_manage_staff %}
         <a class="nav-link {% if request.resolver_match.url_name == 'staff' %}active{% endif %}" href="{% url 'dashboard:staff' %}">
           <i class="bi bi-people"></i> Staff &amp; Roles
         </a>
+        {% endif %}
         <a class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}" href="{% url 'dashboard:settings' %}">
           <i class="bi bi-gear"></i> Shop Settings
         </a>
+        <a class="nav-link {% if request.resolver_match.url_name == 'profile' %}active{% endif %}" href="{% url 'dashboard:profile' %}">
+          <i class="bi bi-person-badge"></i> My Profile
+        </a>
+        {% if shop_membership.can_view_reports %}
         <a class="nav-link {% if request.resolver_match.url_name == 'audit_logs' %}active{% endif %}" href="{% url 'dashboard:audit_logs' %}">
           <i class="bi bi-shield-check"></i> Audit Logs
         </a>
+        {% endif %}
       </nav>
 
       <hr>

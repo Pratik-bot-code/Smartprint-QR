@@ -29,6 +29,8 @@ def shop_staff_required(required_perm: str | None = None):
         def _wrapped(request: HttpRequest, *args, **kwargs):
             shop = getattr(request, "active_shop", None)
             if shop is None:
+                if getattr(request.user, "role", None) == "shop_staff":
+                    raise PermissionDenied("Your staff membership is inactive or unassigned.")
                 return redirect("shops:register_shop")
             get_active_shop_and_membership(request, required_perm=required_perm)
             return view_func(request, *args, **kwargs)

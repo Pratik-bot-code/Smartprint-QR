@@ -52,6 +52,7 @@ class Payment(TimeStampedUUIDModel):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["shop", "status", "created_at"]),
+            models.Index(fields=["shop", "method", "status"]),
         ]
 
     def __str__(self) -> str:

@@ -1,0 +1,51 @@
+{% extends "dashboard/base_dashboard.html" %}
+{% block title %}Customers – {{ shop.name }}{% endblock %}
+
+{% block dashboard_content %}
+<h2 class="fw-bold sp-navy-text mb-1">Customer Directory</h2>
+<p class="text-muted small mb-4">Customers who have placed printing orders at {{ shop.name }}.</p>
+
+<form method="get" class="sp-card p-3 mb-4">
+  <div class="row g-2 align-items-center">
+    <div class="col-md-9">
+      <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm rounded-3" placeholder="Search by customer name, phone, or email...">
+    </div>
+    <div class="col-md-3">
+      <button type="submit" class="btn btn-sp-primary btn-sm w-100">Search Customers</button>
+    </div>
+  </div>
+</form>
+
+<div class="sp-card p-3">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle small mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Customer Name</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th class="text-end">Orders</th>
+          <th class="text-end">Sheets</th>
+          <th class="text-end">Paid Spend</th>
+          <th>Last Order</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in page_obj %}
+        <tr>
+          <td class="fw-semibold sp-navy-text">{{ c.customer_name }}</td>
+          <td>{{ c.customer_phone|default:"-" }}</td>
+          <td>{{ c.customer_email|default:"-" }}</td>
+          <td class="text-end">{{ c.orders_count }}</td>
+          <td class="text-end">{{ c.total_sheets|default:0 }}</td>
+          <td class="text-end fw-bold">₹{{ c.total_spent|default:"0.00" }}</td>
+          <td class="text-muted">{{ c.last_order_at|date:"d M Y, h:i A" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No customer records found yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
