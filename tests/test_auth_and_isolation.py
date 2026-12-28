@@ -464,3 +464,135 @@ def test_public_shop_portal_cache_and_invalidation(client, shop_factory):
     shop.save()
     r3 = client.get(portal_url)
     assert b"Cached Shop Updated" in r3.content
+
+
+@pytest.mark.django_db
+def test_custom_auth_backend_and_qr_production_url_resolution(client, shop_factory, settings):
+    from django.contrib.auth import authenticate
+
+    owner, shop = shop_factory("BackendUser", "Backend@Shop.com", "Backend Shop")
+    assert authenticate(username="BackendUser", password="StrongPassword#2026") == owner
+    assert authenticate(username="backenduser", password="StrongPassword#2026") == owner
+    assert authenticate(username="BACKEND@shop.com", password="StrongPassword#2026") == owner
+    assert authenticate(username="BackendUser", password="WrongPassword") is None
+
+    owner.is_active = False
+    owner.save(update_fields=["is_active"])
+    assert authenticate(username="BackendUser", password="StrongPassword#2026") is None
+    owner.is_active = True
+    owner.save(update_fields=["is_active"])
+
+    # Simulate shop QR originally created with localhost; live production host triggers clean URL update
+    qr = shop.qr_code
+    qr.target_url = f"http://127.0.0.1:8000/q/{shop.public_token}/"
+    qr.save(update_fields=["target_url"])
+
+    settings.ALLOWED_HOSTS = ["127.0.0.1", "localhost", "print.smartprintqr.com"]
+    settings.SITE_BASE_URL = "https://print.smartprintqr.com"
+    client.force_login(owner)
+    qr_page = client.get(reverse("dashboard:qr_code"), HTTP_HOST="print.smartprintqr.com")
+    assert qr_page.status_code == 200
+    qr.refresh_from_db()
+    assert qr.target_url == f"https://print.smartprintqr.com/q/{shop.public_token}/"
+
+
+@pytest.mark.django_db
+def test_part14_full_end_to_end_acceptance_flow_and_features(client, make_pdf_bytes):
+    import json
+
+    # 1. REGISTER NEW SHOP -> USER + SHOP -> AUTO LOGIN
+    reg = client.post(
+        reverse("accounts:register"),
+        {
+            "full_name": "Part14 Owner",
+            "username": "part14_owner",
+            "email": "part14@example.com",
+            "phone": "9812345678",
+            "shop_name": "Part14 Print Studio",
+            "address_line1": "MG Road",
+            "city": "Bengaluru",
+            "password": "AcceptPassword#2026",
+            "confirm_password": "AcceptPassword#2026",
+        },
+    )
+    assert reg.status_code == 302
+    assert reg.url == reverse("dashboard:overview")
+
+    # 2. OPEN DASHBOARD -> DOWNLOAD SHOP QR -> OPEN SHOP SETTINGS
+    assert client.get(reverse("dashboard:overview")).status_code == 200
+    assert client.get(reverse("dashboard:qr_download_png")).status_code == 200
+    assert client.get(reverse("dashboard:qr_download_pdf")).status_code == 200
+    assert client.get(reverse("dashboard:settings")).status_code == 200
+    assert client.get(reverse("dashboard:pricing")).status_code == 200
+    assert client.get(reverse("dashboard:printers")).status_code == 200
+
+    # 3. CREATE EMPLOYEE -> EMPLOYEE LOGIN
+    client.post(
+        reverse("dashboard:staff"),
+        {
+            "action": "add_staff",
+            "username": "part14_emp",
+            "email": "part14_emp@example.com",
+            "phone": "9812345679",
+            "password": "EmpPassword#2026",
+            "role": "operator",
+            "can_manage_orders": "on",
+            "can_confirm_cash": "on",
+            "can_view_reports": "on",
+        },
+    )
+    client.post(reverse("accounts:logout"))
+
+    emp_login = client.post(
+        reverse("accounts:login"),
+        {"username": "part14_emp@example.com", "password": "EmpPassword#2026"},
+    )
+    assert emp_login.status_code == 302
+    assert emp_login.url == reverse("dashboard:overview")
+    assert client.get(reverse("dashboard:orders")).status_code == 200
+    # Employee cannot create branch shop or open owner-only settings
+    assert client.get(reverse("shops:register_shop")).status_code == 403
+    assert client.get(reverse("dashboard:settings")).status_code == 403
+
+    # 4. CUSTOMER SCANS QR -> CREATES PRINT ORDER -> TRACKS ORDER (separate unauthenticated client)
+    shop = Shop.objects.get(owner__username="part14_owner")
+    cust_client = client.__class__()
+    scan_resp = cust_client.get(reverse("qr_entry", kwargs={"public_token": shop.public_token}))
+    assert scan_resp.status_code == 302
+    assert cust_client.get(scan_resp.url).status_code == 200
+
+    up_resp = cust_client.post(
+        reverse("documents:api_upload", kwargs={"shop_slug": shop.slug}),
+        {"file": SimpleUploadedFile("order.pdf", make_pdf_bytes(2), content_type="application/pdf")},
+    )
+    assert up_resp.status_code == 201
+    doc_id = up_resp.json()["document"]["id"]
+
+    sub_resp = cust_client.post(
+        reverse("orders:api_submit_order", kwargs={"shop_slug": shop.slug}),
+        data=json.dumps({
+            "customer_name": "Walkin Customer",
+            "customer_phone": "+919988776655",
+            "payment_method": "cash",
+            "items": [{"document_id": doc_id, "paper_size": "A4", "color_mode": "bw", "copies": 1}],
+        }),
+        content_type="application/json",
+    )
+    assert sub_resp.status_code == 201
+    track_url = sub_resp.json()["tracking_url"]
+    assert cust_client.get(track_url).status_code == 200
+
+    # 5. EMPLOYEE SEES ORDER & CUSTOMERS & PAYMENTS -> LOGOUT -> OWNER LOGIN AGAIN -> DASHBOARD
+    assert client.get(reverse("dashboard:orders")).status_code == 200
+    assert client.get(reverse("dashboard:customers")).status_code == 200
+    assert client.get(reverse("dashboard:payments")).status_code == 200
+    assert client.get(reverse("dashboard:reports")).status_code == 200
+    client.post(reverse("accounts:logout"))
+
+    relogin = client.post(
+        reverse("accounts:login"),
+        {"username": "part14_owner", "password": "AcceptPassword#2026"},
+    )
+    assert relogin.status_code == 302
+    assert client.get(reverse("dashboard:overview")).status_code == 200
+    assert client.get("/health/").json()["status"] == "ok"

@@ -22,9 +22,47 @@ from apps.shops.models import (
 )
 
 
+def _is_local_url(url: str) -> bool:
+    lowered = (url or "").lower()
+    return any(h in lowered for h in ("127.0.0.1", "localhost", "testserver"))
+
+
+def resolve_public_base_url(request=None, base_url: str | None = None) -> str:
+    """Resolve the public deployment base URL, preferring production URLs over localhost."""
+    configured = (settings.SITE_BASE_URL or "").rstrip("/")
+    if base_url and not _is_local_url(base_url):
+        return base_url.rstrip("/")
+    if configured and not _is_local_url(configured):
+        return configured
+    if request is not None:
+        host = request.get_host()
+        req_url = f"{request.scheme}://{host}".rstrip("/")
+        if not _is_local_url(req_url):
+            return req_url
+    return (base_url or configured or "http://127.0.0.1:8000").rstrip("/")
+
+
 def build_shop_qr_url(shop: Shop, base_url: str | None = None) -> str:
-    root = (base_url or settings.SITE_BASE_URL).rstrip("/")
+    root = resolve_public_base_url(base_url=base_url)
     return f"{root}/q/{shop.public_token}/"
+
+
+def ensure_qr_matches_public_url(shop: Shop, request=None) -> ShopQRCode:
+    """Ensure the shop's QR code exists, has valid PNG/PDF files, and points to the live public URL."""
+    desired_base = resolve_public_base_url(request=request)
+    desired_url = build_shop_qr_url(shop, base_url=desired_base)
+    qr_code = getattr(shop, "qr_code", None)
+    needs_regen = (
+        qr_code is None
+        or not qr_code.qr_image
+        or not qr_code.poster_pdf
+        or not qr_code.qr_image.storage.exists(qr_code.qr_image.name)
+        or not qr_code.poster_pdf.storage.exists(qr_code.poster_pdf.name)
+        or (_is_local_url(qr_code.target_url) and not _is_local_url(desired_url))
+    )
+    if needs_regen:
+        return generate_shop_qr_assets(shop, base_url=desired_base)
+    return qr_code
 
 
 def generate_shop_qr_assets(shop: Shop, base_url: str | None = None) -> ShopQRCode:

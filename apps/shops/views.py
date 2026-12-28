@@ -14,7 +14,12 @@ from apps.core.audit import record_audit
 from apps.core.models import normalize_phone
 from apps.shops.models import Shop, ShopQRCode, ShopStaff
 from apps.shops.permissions import get_active_shop_and_membership, shop_staff_required
-from apps.shops.services import ensure_shop_defaults, generate_shop_qr_assets
+from apps.shops.services import (
+    ensure_qr_matches_public_url,
+    ensure_shop_defaults,
+    generate_shop_qr_assets,
+    resolve_public_base_url,
+)
 
 User = get_user_model()
 
@@ -42,7 +47,9 @@ def switch_active_shop_view(request, shop_id):
 
 @login_required
 def register_additional_shop_view(request):
-    """Allow a logged-in owner (or user without an active shop) to create a printing shop."""
+    """Allow a logged-in shop owner (or user without an active shop) to create a printing shop."""
+    if request.user.role == User.Role.SHOP_STAFF:
+        raise PermissionDenied("Employees cannot create independent printing shops.")
     if request.method == "POST":
         name = (request.POST.get("shop_name") or "").strip()
         if not name:
@@ -56,7 +63,7 @@ def register_additional_shop_view(request):
             contact_phone=(request.POST.get("contact_phone") or "").strip(),
             contact_email=(request.POST.get("contact_email") or request.user.email).strip(),
         )
-        ensure_shop_defaults(shop, base_url=f"{request.scheme}://{request.get_host()}")
+        ensure_shop_defaults(shop, base_url=resolve_public_base_url(request=request))
         request.session["active_shop_id"] = str(shop.id)
         record_audit(action="shop.created_branch", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
         messages.success(request, f"Created new shop '{shop.name}'.")
@@ -67,19 +74,14 @@ def register_additional_shop_view(request):
 @shop_staff_required()
 def qr_management_view(request):
     shop, _ = get_active_shop_and_membership(request)
-    qr_code = getattr(shop, "qr_code", None)
-    if qr_code is None or not qr_code.qr_image:
-        qr_code = generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
+    qr_code = ensure_qr_matches_public_url(shop, request=request)
     return render(request, "dashboard/qr_code.html", {"shop": shop, "qr_code": qr_code})
 
 
 def _serve_qr_file(request, *, kind: str, download: bool) -> HttpResponse:
     shop, _ = get_active_shop_and_membership(request)
-    qr_code = getattr(shop, "qr_code", None)
-    field = qr_code.qr_image if (qr_code and kind == "png") else (qr_code.poster_pdf if qr_code else None)
-    if qr_code is None or not field or not field.storage.exists(field.name):
-        qr_code = generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
-        field = qr_code.qr_image if kind == "png" else qr_code.poster_pdf
+    qr_code = ensure_qr_matches_public_url(shop, request=request)
+    field = qr_code.qr_image if kind == "png" else qr_code.poster_pdf
 
     with field.open("rb") as f:
         data = f.read()
@@ -118,7 +120,7 @@ def regenerate_qr_view(request):
     shop, membership = get_active_shop_and_membership(request)
     if membership.role not in {ShopStaff.StaffRole.OWNER, ShopStaff.StaffRole.MANAGER}:
         raise PermissionDenied("Only shop owners or managers can regenerate the shop QR code.")
-    generate_shop_qr_assets(shop, base_url=f"{request.scheme}://{request.get_host()}")
+    generate_shop_qr_assets(shop, base_url=resolve_public_base_url(request=request))
     record_audit(action="shop.qr_regenerated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
     messages.success(request, "Shop QR code and counter poster PDF regenerated.")
     return redirect("dashboard:qr_code")

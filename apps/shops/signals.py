@@ -13,6 +13,7 @@ def public_shop_cache_key(slug: str) -> str:
 
 
 def invalidate_public_shop_cache_by_slug(slug: str) -> None:
+    cache.delete("smartprint:landing_demo_shop")
     if slug:
         cache.delete(public_shop_cache_key(slug))
 

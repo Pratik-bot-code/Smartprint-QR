@@ -105,6 +105,7 @@ def pricing_dashboard_view(request):
             record_audit(action="pricing.profile_updated", shop=shop, actor=request.user, target_type="ShopPricingProfile", target_id=profile.id, request=request)
             messages.success(request, "Shop pricing profile updated.")
         elif action == "update_rules":
+            rules_to_update = []
             for rule in shop.pricing_rules.all():
                 single_val = request.POST.get(f"single_{rule.id}")
                 double_val = request.POST.get(f"double_{rule.id}")
@@ -116,16 +117,24 @@ def pricing_dashboard_view(request):
                     if unit_val in {PricingRule.ChargeUnit.PER_SIDE, PricingRule.ChargeUnit.PER_SHEET}:
                         rule.charge_unit = unit_val
                     rule.is_active = active_val
-                    rule.save()
+                    rules_to_update.append(rule)
+            if rules_to_update:
+                PricingRule.objects.bulk_update(
+                    rules_to_update,
+                    ["single_side_price", "double_side_price", "charge_unit", "is_active"],
+                )
             profile.is_example_rates = False
             profile.save(update_fields=["is_example_rates", "updated_at"])
             record_audit(action="pricing.rules_updated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
             messages.success(request, "Printing rates saved.")
         elif action == "update_papers":
+            papers_to_update = []
             for paper in shop.paper_configs.all():
                 paper.is_enabled = bool(request.POST.get(f"paper_enabled_{paper.id}"))
                 paper.supports_duplex = bool(request.POST.get(f"paper_duplex_{paper.id}"))
-                paper.save()
+                papers_to_update.append(paper)
+            if papers_to_update:
+                PaperSizeConfig.objects.bulk_update(papers_to_update, ["is_enabled", "supports_duplex"])
             record_audit(action="pricing.papers_updated", shop=shop, actor=request.user, target_type="Shop", target_id=shop.id, request=request)
             messages.success(request, "Paper size capabilities updated.")
         elif action == "add_service":

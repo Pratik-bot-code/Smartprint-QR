@@ -51,10 +51,6 @@ def desktop_login_api(request):
     device_identifier = (request.data.get("device_identifier") or "").strip() or None
 
     user = authenticate(request, username=username, password=password)
-    if user is None and "@" in username:
-        matched = User.objects.filter(email__iexact=username).first()
-        if matched:
-            user = authenticate(request, username=matched.username, password=password)
     if user is None:
         return Response({"error": "Invalid username or password."}, status=status.HTTP_401_UNAUTHORIZED)
 

@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
@@ -12,14 +13,17 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from apps.core.audit import record_audit
 from apps.core.models import normalize_phone
 from apps.shops.models import Shop
-from apps.shops.services import ensure_shop_defaults
+from apps.shops.services import ensure_shop_defaults, resolve_public_base_url
 
 User = get_user_model()
 
 
 def landing_view(request):
     """SmartPrint QR SaaS public landing page."""
-    demo_shop = Shop.objects.filter(is_active=True).select_related("qr_code").first()
+    demo_shop = cache.get("smartprint:landing_demo_shop")
+    if demo_shop is None:
+        demo_shop = Shop.objects.filter(is_active=True).select_related("qr_code").first()
+        cache.set("smartprint:landing_demo_shop", demo_shop, timeout=120)
     return render(
         request,
         "core/landing.html",
@@ -45,17 +49,18 @@ def login_view(request):
 
         user = authenticate(request, username=entered_username, password=password)
         if user is None and entered_username:
-            if "@" in entered_username:
-                matched = User.objects.filter(email__iexact=entered_username).first()
-            else:
-                matched = User.objects.filter(username__iexact=entered_username).first()
-            if matched is not None:
-                user = authenticate(request, username=matched.username, password=password)
+            # Check if the account exists but is inactive so we can show a clear status message
+            lookup_q = (
+                User.objects.filter(email__iexact=entered_username).first()
+                if "@" in entered_username
+                else User.objects.filter(username__iexact=entered_username).first()
+            )
+            if lookup_q is not None and not lookup_q.is_active and lookup_q.check_password(password):
+                messages.error(request, "Your account is inactive. Please contact your shop owner.")
+                return render(request, "accounts/login.html", {"entered_username": entered_username})
 
         if user is not None:
-            if not user.is_active:
-                messages.error(request, "Your account is inactive. Please contact your shop owner.")
-            elif user.role == User.Role.SHOP_STAFF and not user.shop_memberships.filter(
+            if user.role == User.Role.SHOP_STAFF and not user.shop_memberships.filter(
                 is_active=True, shop__is_active=True
             ).exists():
                 messages.error(request, "Your staff access is currently inactive. Please contact your shop owner.")
@@ -186,7 +191,7 @@ def register_shop_owner_view(request):
                     contact_phone=phone,
                     contact_email=email,
                 )
-                base_url = f"{request.scheme}://{request.get_host()}"
+                base_url = resolve_public_base_url(request=request)
                 ensure_shop_defaults(shop, base_url=base_url)
 
                 authed_user = authenticate(request, username=user.username, password=password)

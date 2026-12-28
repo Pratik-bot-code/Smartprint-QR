@@ -288,23 +288,29 @@ def sales_reports_view(request):
     shop, _ = get_active_shop_and_membership(request, "can_view_reports")
     preset, start, end = _resolve_report_range(request)
 
-    orders = list(
+    orders_qs = (
         Order.objects.filter(shop=shop, created_at__gte=start, created_at__lte=end)
         .select_related("payment")
         .order_by("-created_at")
     )
-    paid_orders = [o for o in orders if o.payment_status == Order.PaymentStatus.PAID]
-    total_revenue = sum((o.grand_total for o in paid_orders), Decimal("0.00"))
-    upi_revenue = sum(
-        (
-            o.grand_total
-            for o in paid_orders
-            if o.payment_method in {Order.PaymentMethod.UPI_GATEWAY, Order.PaymentMethod.STATIC_UPI_QR}
+    paid_q = Q(payment_status=Order.PaymentStatus.PAID)
+    summary = orders_qs.aggregate(
+        total_orders=Count("id"),
+        paid_count=Count("id", filter=paid_q),
+        total_revenue=Sum("grand_total", filter=paid_q),
+        upi_revenue=Sum(
+            "grand_total",
+            filter=paid_q & Q(payment_method__in=[Order.PaymentMethod.UPI_GATEWAY, Order.PaymentMethod.STATIC_UPI_QR]),
         ),
-        Decimal("0.00"),
+        cash_revenue=Sum("grand_total", filter=paid_q & Q(payment_method=Order.PaymentMethod.CASH)),
+        total_sheets=Sum("total_physical_sheets"),
     )
-    cash_revenue = sum((o.grand_total for o in paid_orders if o.payment_method == Order.PaymentMethod.CASH), Decimal("0.00"))
-    total_sheets = sum(o.total_physical_sheets for o in orders)
+    total_orders = summary["total_orders"] or 0
+    paid_count = summary["paid_count"] or 0
+    total_revenue = summary["total_revenue"] or Decimal("0.00")
+    upi_revenue = summary["upi_revenue"] or Decimal("0.00")
+    cash_revenue = summary["cash_revenue"] or Decimal("0.00")
+    total_sheets = summary["total_sheets"] or 0
 
     export_fmt = request.GET.get("export")
     if export_fmt == "csv":
@@ -312,7 +318,7 @@ def sales_reports_view(request):
         resp["Content-Disposition"] = f'attachment; filename="smartprint_{shop.slug}_{preset}_report.csv"'
         writer = csv.writer(resp)
         writer.writerow(["Order Number", "Date", "Customer", "Status", "Payment Method", "Payment Status", "Sheets", "Total (INR)"])
-        for o in orders:
+        for o in orders_qs.iterator(chunk_size=200):
             writer.writerow([
                 o.order_number,
                 timezone.localtime(o.created_at).strftime("%Y-%m-%d %H:%M"),
@@ -326,6 +332,7 @@ def sales_reports_view(request):
         return resp
 
     if export_fmt == "pdf":
+        orders_pdf = list(orders_qs[:200])
         buf = io.BytesIO()
         c = canvas.Canvas(buf, pagesize=A4)
         w, h = A4
@@ -337,7 +344,7 @@ def sales_reports_view(request):
         c.drawString(20 * mm, h - 29 * mm, f"Period: {start:%Y-%m-%d} to {end:%Y-%m-%d} ({preset.title()})")
         c.setFillColor(colors.black)
         c.setFont("Helvetica-Bold", 11)
-        c.drawString(20 * mm, h - 40 * mm, f"Paid Revenue: INR {total_revenue}  |  UPI: INR {upi_revenue}  |  Cash: INR {cash_revenue}  |  Orders: {len(orders)}")
+        c.drawString(20 * mm, h - 40 * mm, f"Paid Revenue: INR {total_revenue}  |  UPI: INR {upi_revenue}  |  Cash: INR {cash_revenue}  |  Orders: {total_orders}")
 
         y = h - 54 * mm
         c.setFont("Helvetica-Bold", 9)
@@ -348,7 +355,7 @@ def sales_reports_view(request):
         c.drawString(170 * mm, y, "Amount")
         y -= 6 * mm
         c.setFont("Helvetica", 9)
-        for o in orders[:40]:
+        for o in orders_pdf:
             if y < 20 * mm:
                 c.showPage()
                 y = h - 20 * mm
@@ -372,9 +379,9 @@ def sales_reports_view(request):
             "preset": preset,
             "start_date": start.strftime("%Y-%m-%d"),
             "end_date": end.strftime("%Y-%m-%d"),
-            "orders": orders[:100],
-            "total_orders": len(orders),
-            "paid_count": len(paid_orders),
+            "orders": list(orders_qs[:100]),
+            "total_orders": total_orders,
+            "paid_count": paid_count,
             "total_revenue": total_revenue,
             "upi_revenue": upi_revenue,
             "cash_revenue": cash_revenue,
